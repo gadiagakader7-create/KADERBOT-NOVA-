@@ -24,7 +24,7 @@ class RootErrorBoundary extends Component<RootErrorBoundaryProps, RootErrorBound
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('KADERBOT Root Crash Intercepted:', error, errorInfo);
+    console.error('XHYBRIS Nova Root Crash Intercepted:', error, errorInfo);
   }
 
   render() {
@@ -36,7 +36,7 @@ class RootErrorBoundary extends Component<RootErrorBoundaryProps, RootErrorBound
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
             </svg>
           </div>
-          <h1 className="text-xl font-bold text-white mb-2">KADERBOT NOVA</h1>
+          <h1 className="text-xl font-bold text-white mb-2">XHYBRIS Nova</h1>
           <p className="text-sm text-gray-400 max-w-md mb-6 leading-relaxed">
             Une erreur inattendue est survenue lors du chargement de l'interface. Vos discussions et mémoires sont conservées.
           </p>

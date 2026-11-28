@@ -24,6 +24,8 @@ files_to_include = [
     ('src/server/storage.ts', 'typescript', 'Gestionnaire de persistance JSON (mémoire, logs, notes, quotas Brave)'),
     ('src/server/webSearch.ts', 'typescript', 'Moteur de recherche Brave API et protection anti-SSRF'),
     ('src/server/llmProviders.ts', 'typescript', 'Cascade de repli multi-fournisseurs (Groq, OpenRouter, Gemini)'),
+    ('src/server/identityService.ts', 'typescript', 'Service d\'identité structurée, cache mémoire, miroir disque et sync GitHub optionnelle'),
+    ('src/identity/xhybris_identity.md', 'markdown', 'Fichier d\'identité structuré d\'XHYBRIS Nova (10 sections)'),
     ('src/server/middleware.ts', 'typescript', 'Middlewares de sécurité (Rate limiting & Auth timing-safe)'),
     ('src/agent/intentClassifier.ts', 'typescript', 'Classificateur d\'intentions ultra-rapide (Groq 20B)'),
     ('src/agent/reactLoop.ts', 'typescript', 'Boucle ReAct 25 itérations (Pensée, Action, Observation, Synthèse)'),
@@ -51,6 +53,7 @@ files_to_include = [
     ('src/components/AttachSheet.tsx', 'tsx', 'Panneau inférieur d\'ajout de documents (.txt, .md, .pdf, .docx) et accès Bibliothèque'),
     ('src/components/LibraryTab.tsx', 'tsx', 'Écran Bibliothèque locale (activation max 3 docs, jauge Mo, renommage, suppression, export/import)'),
     ('src/components/CodeWorkspaceTab.tsx', 'tsx', 'Atelier Admin d\'auto-évolution (Générés, Patches en attente, Tests)'),
+    ('src/components/IdentityTab.tsx', 'tsx', 'Onglet Admin d\'inspection et d\'édition du fichier d\'identité XHYBRIS Nova'),
     ('src/components/KnowledgeGraphTab.tsx', 'tsx', 'Visualisation et gestion du graphe de connaissances (défilement mobile corrigé)'),
     ('src/components/RulesTab.tsx', 'tsx', 'Gestion des règles logiques et inférences'),
     ('src/components/SessionsTab.tsx', 'tsx', 'Gestion multi-sessions de la mémoire cognitive et exports'),
@@ -60,12 +63,13 @@ files_to_include = [
     ('src/components/Header.tsx', 'tsx', 'Composant Header historique conservé'),
 ]
 
-header = """# Code Source Complet — KADERBOT NOVA (Architecture Modulaire)
+header = """# Code Source Complet — XHYBRIS Nova (Architecture Modulaire)
 
-Ce document rassemble l'intégralité du code source à jour de l'application **KADERBOT NOVA** :
+Ce document rassemble l'intégralité du code source à jour de l'application **XHYBRIS Nova** (issue de l'évolution de KADERBOT NOVA) :
+- **Identité & Persistance** : `src/identity/xhybris_identity.md` et `identityService.ts` (cache mémoire, injection `[IDENTITÉ]` bornée à 3000 caractères, sauvegarde miroir + synchronisation GitHub optionnelle pour survivre aux redéploiements Render, onglet Admin `IdentityTab.tsx` et outil `update_identity` protégé).
 - **Serveur modulaire & sécurisé** : `httpRoutes`, `adminRoutes`, `fileRoutes` (`POST /api/files/extract`), `storage`, `webSearch`, `llmProviders`, `middleware` (double couche `ADMIN_TOKEN` + `ADMIN_AUTH_KEYWORD`, sessions en mémoire `X-Admin-Session`, expiration 30 min / 8 h et blocage après 5 échecs).
 - **Boucle Agentique & Auto-évolution** : `reactLoop` (Groq / OpenRouter / Gemini), `codeWorkspace` persistant sur disque, `codeExecutor`, `selfModify` avec diffs unifiés compacts.
-- **Interface Public & Admin épurée** : écran d'authentification `AdminAuthScreen`, en-tête et saisie capsule flottants, tiroir gauche (Historique, Bibliothèque, Atelier Texte), tiroir droit *« Espace admin »* avec bouton *« Verrouiller »*, rendu `CodeCanvas` inline.
+- **Interface Public & Admin épurée** : écran d'authentification `AdminAuthScreen`, en-tête et saisie capsule flottants, tiroir gauche (Historique, Bibliothèque, Atelier Texte), tiroir droit *« Espace admin »* avec bouton *« Verrouiller »* et *« Identité »*, rendu `CodeCanvas` inline.
 - **Bibliothèque locale & Documents** : extraction TXT/MD/PDF/DOCX sans stockage serveur, persistance IndexedDB (`kaderbot_library`, 200 Mo max), activation jusqu'à 3 documents par fil de discussion.
 - **Mémoire personnelle persistante** : sauvegarde locale IndexedDB (`kaderbot_personal`) des notes et faits capturés (`create_note` / `memo_store`), injection `[CONTEXTE PERSONNEL]` entre discussions et commandes locales (`mes notes`, `oublie la note N`).
 

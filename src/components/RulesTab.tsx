@@ -209,7 +209,7 @@ export const RulesTab: React.FC<RulesTabProps> = ({
       <div className="p-4 sm:p-5 rounded-2xl bg-[#0E131F] border border-gray-800 space-y-3">
         <h3 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
           <Plus className="w-4 h-4 text-emerald-400" />
-          <span>Enseigner une Règle Générale à KADERBOT</span>
+          <span>Enseigner une Règle Générale à XHYBRIS Nova</span>
         </h3>
 
         <form onSubmit={handleAddRuleSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">

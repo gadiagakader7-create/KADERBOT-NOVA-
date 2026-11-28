@@ -46,7 +46,33 @@ export async function classifyIntentWithRouter(
     clean.includes('src/') ||
     /\bsrc\b/.test(clean) ||
     clean.includes('code source') ||
-    clean.includes('ton code')
+    clean.includes('ton code') ||
+    clean.includes('qui es-tu') ||
+    clean.includes('qui es tu') ||
+    clean.includes('tu es qui') ||
+    clean.includes('ton nom') ||
+    clean.includes('comment t\'appelles') ||
+    clean.includes('comment tu t\'appelles') ||
+    clean.includes('ton créateur') ||
+    clean.includes('ton createur') ||
+    clean.includes('qui t\'a créé') ||
+    clean.includes('qui t\'a cree') ||
+    clean.includes('qui ta cree') ||
+    clean.includes('tes capacités') ||
+    clean.includes('tes capacites') ||
+    clean.includes('tes limites') ||
+    clean.includes('ton rôle') ||
+    clean.includes('ton role') ||
+    clean.includes('présente-toi') ||
+    clean.includes('presente-toi') ||
+    clean.includes('presente toi') ||
+    clean.includes('parle-moi de toi') ||
+    clean.includes('parle moi de toi') ||
+    clean.includes('xhybris') ||
+    clean.includes('kaderbot') ||
+    clean.includes('identité') ||
+    clean.includes('identite') ||
+    clean.includes('update_identity')
   ) {
     return 'AGENT';
   }

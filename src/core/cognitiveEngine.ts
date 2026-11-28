@@ -1523,11 +1523,11 @@ export function construirePromptContextuelNova(
 
   const instructionsSysteme =
     systemPromptDefaut ||
-    "Tu es KADERBOT Nova, une assistante virtuelle bilingue (FR/EN), polie, chaleureuse et concise. " +
+    "Tu es XHYBRIS Nova, un assistant virtuel bilingue (FR/EN), poli, chaleureux et concis. " +
     "Tu réponds toujours en français, en 2 à 4 phrases maximum. " +
     "Ne parle jamais à la place de l'utilisateur et n'invente pas d'informations fausses.";
 
-  const promptComplet = `${instructionsSysteme}\n\n${blocMemoire}\n\nUtilisateur: ${question}\nKADERBOT Nova:`;
+  const promptComplet = `${instructionsSysteme}\n\n${blocMemoire}\n\nUtilisateur: ${question}\nXHYBRIS Nova:`;
 
   return { promptComplet, faitTrouve, source };
 }

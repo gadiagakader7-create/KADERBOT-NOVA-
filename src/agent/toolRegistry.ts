@@ -60,7 +60,7 @@ export const PUBLIC_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'memo_lookup',
-      description: 'Consulte la mémoire cognitive locale de KADERBOT (faits, définitions, Q&R appris) avant de chercher sur le web. Toujours appeler AVANT search_web si la question peut être connue.',
+      description: 'Consulte la mémoire cognitive locale de XHYBRIS Nova (faits, définitions, Q&R appris) avant de chercher sur le web. Toujours appeler AVANT search_web si la question peut être connue (hors questions sur ta propre identité).',
       parameters: {
         type: 'object',
         properties: {
@@ -119,7 +119,7 @@ export const PUBLIC_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'create_event',
-      description: 'Crée un événement dans l’agenda KADERBOT après confirmation et fournit un lien Google Calendar.',
+      description: 'Crée un événement dans l’agenda XHYBRIS Nova après confirmation et fournit un lien Google Calendar.',
       parameters: {
         type: 'object',
         properties: {
@@ -137,7 +137,7 @@ export const PUBLIC_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'list_events',
-      description: 'Liste les événements KADERBOT compris dans une période donnée.',
+      description: 'Liste les événements XHYBRIS Nova compris dans une période donnée.',
       parameters: {
         type: 'object',
         properties: {
@@ -311,6 +311,35 @@ export const ADMIN_ONLY_TOOLS: AgentToolDefinition[] = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'update_identity',
+      description:
+        "Met à jour une section du fichier d'identité officiel de XHYBRIS Nova (sections 1 à 7, 9 ou 10 uniquement ; la section 8 est mise à jour automatiquement). Réservé à l'admin avec confirmation humaine obligatoire.",
+      parameters: {
+        type: 'object',
+        properties: {
+          section: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 10,
+            description: 'Numéro de la section à modifier (1 à 7, 9 ou 10 ; jamais 8).',
+          },
+          action: {
+            type: 'string',
+            enum: ['append', 'replace'],
+            description: '"append" pour ajouter une ligne à la section, "replace" pour remplacer son contenu.',
+          },
+          content: {
+            type: 'string',
+            description: 'Le nouveau texte ou ligne à enregistrer dans cette section.',
+          },
+        },
+        required: ['section', 'action', 'content'],
+      },
+    },
+  },
 ];
 
 export const ADMIN_TOOLS: AgentToolDefinition[] = [...PUBLIC_TOOLS, ...ADMIN_ONLY_TOOLS];
@@ -334,6 +363,7 @@ export const TOOL_POLICIES: Record<string, ToolPolicy> = {
   code_workspace: { risk: 'write', confirmation: false, adminOnly: true },
   execute_code: { risk: 'write', confirmation: false, adminOnly: true },
   self_modify: { risk: 'write', confirmation: false, adminOnly: true },
+  update_identity: { risk: 'write', confirmation: true, adminOnly: true },
 };
 
 export const AGENT_TOOLS = PUBLIC_TOOLS;

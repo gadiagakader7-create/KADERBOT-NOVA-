@@ -24,6 +24,6 @@
   <circle cx="196" cy="221" r="14" fill="#06B6D4"/>
   <!-- Connecting links -->
   <path d="M256 186 L256 214 M316 221 L286 241 M316 291 L286 271 M256 326 L256 298 M196 291 L226 271 M196 221 L226 241" stroke="#6EE7B7" stroke-width="6" stroke-linecap="round"/>
-  <!-- K letter stylized in center -->
-  <text x="256" y="272" font-family="'Plus Jakarta Sans', sans-serif" font-size="44" font-weight="900" fill="#FFFFFF" text-anchor="middle">K</text>
+  <!-- X letter stylized in center -->
+  <text x="256" y="272" font-family="'Plus Jakarta Sans', sans-serif" font-size="44" font-weight="900" fill="#FFFFFF" text-anchor="middle">X</text>
 </svg>

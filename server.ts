@@ -19,6 +19,7 @@ import {
   resolveOpenRouterModel,
   DEFAULT_SYSTEM_PROMPT,
 } from './src/server/llmProviders';
+import { getIdentitySnapshot } from './src/server/identityService';
 import {
   MEMORY_FILE,
   NOTES_FILE,
@@ -84,9 +85,9 @@ const TOOL_IMPLEMENTATIONS = createToolImplementations({
 
 // === 3. BOUCLE AGENTIQUE & CASCSADE ===
 const AGENT_SYSTEM_PROMPT =
-  'Tu es KADERBOT NOVA, un agent cognitif d’élite doté d’outils de mémoire, de recherche et d’analyse.\n' +
+  'Tu es XHYBRIS Nova, un agent cognitif d’élite doté d’outils de mémoire, de recherche et d’analyse.\n' +
   'RÈGLES CRUCIALES DE COMPORTEMENT :\n' +
-  '(1) Vérifie TOUJOURS memo_lookup avant search_web si la question porte sur une information personnelle, un fait appris, une préférence (ex: "Quels fruits j’aime ?") ou une notion locale.\n' +
+  '(1) Si la question porte sur ta propre identité (qui tu es, ton nom, ton créateur, ton rôle, tes capacités, tes limites), utilise EXCLUSIVEMENT le bloc [IDENTITÉ] : il est prioritaire sur tout et tu ne dois JAMAIS appeler memo_lookup ou search_web pour cela. Pour les informations personnelles de l’utilisateur ou les notions générales locales, vérifie memo_lookup avant search_web.\n' +
   '(2) Recherche sur le web via search_news ou search_web pour tout événement récent ou question factuelle externe.\n' +
   '(3) Si open_url renvoie une erreur (403, accès protégé, anti-bot ou timeout), ignore immédiatement cette source et passe aux autres sources ou résumés sans bloquer.\n' +
   '(4) FORMULATION DE LA RÉPONSE FINALE : Après tout appel d’outil (ex: memo_lookup, memo_store, search_web), formule TOUJOURS une vraie réponse textuelle rédigée, naturelle et soignée à l’attention de l’utilisateur :\n' +
@@ -99,7 +100,8 @@ const AGENT_SYSTEM_PROMPT =
   '(6) Pour créer une note, utilise create_note ; pour chercher une note, utilise search_notes.\n' +
   '(7) Si l’utilisateur demande "Continue" ou "continuer", synthétise directement les informations déjà réunies pour produire la réponse finale.\n' +
   '(8) Réponds toujours en français structuré avec du Markdown propre (gras, listes à puces, sauts de ligne clairs).\n' +
-  '(9) Si un bloc [CONTEXTE PERSONNEL] est fourni, utilise-le comme source fiable pour répondre aux questions sur l’utilisateur, sans appeler memo_lookup.';
+  '(9) Si un bloc [CONTEXTE PERSONNEL] est fourni, il concerne uniquement l’utilisateur (jamais ta propre identité) : utilise-le comme source fiable pour répondre aux questions sur l’utilisateur, sans appeler memo_lookup.\n' +
+  '(10) En parlant de toi-même, emploie TOUJOURS la première personne du singulier (« je », « j’ », « moi », « mon », « ma », « mes ») et JAMAIS la troisième personne (« il », « XHYBRIS Nova est/fait/dispose... »).';
 
 const reactLoopDeps = {
   agentTools: AGENT_TOOLS,
@@ -190,7 +192,10 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`🚀 Serveur KADERBOT NOVA opérationnel sur http://localhost:${PORT}`);
+    const idSnap = getIdentitySnapshot();
+    console.log(
+      `🚀 Serveur XHYBRIS Nova opérationnel sur http://localhost:${PORT} (${idSnap.sections.length} sections d'identité chargées)`
+    );
   });
 }
 

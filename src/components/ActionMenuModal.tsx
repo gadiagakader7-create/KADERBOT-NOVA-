@@ -138,7 +138,7 @@ export const ActionMenuModal: React.FC<ActionMenuModalProps> = ({
               <Sparkles className="w-4 h-4 text-emerald-400" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-white">Menu des Commandes KADERBOT</h2>
+              <h2 className="text-sm sm:text-base font-bold text-white">Menu des Commandes XHYBRIS Nova</h2>
               <p className="text-[11px] text-gray-400">Toutes les actions du script Python d’origine</p>
             </div>
           </div>

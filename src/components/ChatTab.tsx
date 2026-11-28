@@ -384,7 +384,7 @@ const PublicReflectionTimeline: React.FC<{ toolTrace?: ToolExecutionTrace[] }> =
 };
 
 /**
- * Composant Accordéon repliable affiché pendant que KADERBOT réfléchit (live thinking).
+ * Composant Accordéon repliable affiché pendant que XHYBRIS Nova réfléchit (live thinking).
  * Permet de cliquer sur "Réflexion" pour voir les détails en direct de l'étape de raisonnement.
  */
 const ThinkingAccordion: React.FC<ThinkingAccordionProps> = ({ thinkingStatus }) => {
@@ -393,7 +393,7 @@ const ThinkingAccordion: React.FC<ThinkingAccordionProps> = ({ thinkingStatus })
   return (
     <div className="flex flex-col items-start space-y-1.5 animate-in fade-in max-w-full sm:max-w-xl">
       <div className="flex items-center gap-1.5 px-1">
-        <span className="text-[11px] font-semibold text-emerald-400">KADERBOT NOVA</span>
+        <span className="text-[11px] font-semibold text-emerald-400">XHYBRIS Nova</span>
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
         <span className="text-[10px] text-gray-500 font-mono">Boucle ReAct active</span>
       </div>
@@ -494,7 +494,7 @@ const ThinkingAccordion: React.FC<ThinkingAccordionProps> = ({ thinkingStatus })
             </div>
 
             <div className="text-[10px] text-gray-500 italic text-center pt-1">
-              KADERBOT adapte sa stratégie à chaque retour d'outil jusqu'à résolution complète.
+              XHYBRIS Nova adapte sa stratégie à chaque retour d'outil jusqu'à résolution complète.
             </div>
           </div>
         )}
@@ -546,6 +546,8 @@ const AgentTraceAccordion: React.FC<AgentTraceAccordionProps> = ({ toolTrace }) 
         return { label: 'Messagerie', icon: '✉️' };
       case 'ask_user':
         return { label: 'Demande de Précision', icon: '❓' };
+      case 'update_identity':
+        return { label: 'Mise à jour Identité', icon: '🪪' };
       default:
         return { label: toolName, icon: '⚙️' };
     }
@@ -1439,7 +1441,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
               <h1 className="max-w-xl text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-gray-100 leading-tight">
                 {isAdmin
                   ? 'Bonjour, bienvenue administrateur'
-                  : 'Bonjour, que souhaites-tu faire aujourd’hui avec KaderBot ?'}
+                  : 'Bonjour, que souhaites-tu faire aujourd’hui avec XHYBRIS Nova ?'}
               </h1>
               <p className="mt-3 text-xs sm:text-sm text-gray-500">Ton assistant personnel, prêt à t’aider.</p>
             </div>
@@ -1461,7 +1463,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                     isUser ? 'text-gray-400' : 'text-emerald-400'
                   }`}
                 >
-                  <span>{isUser ? 'TOI' : 'KADERBOT NOVA'}</span>
+                  <span>{isUser ? 'TOI' : 'XHYBRIS Nova'}</span>
                   {isAdmin && !isUser && msg.meta?.source && (
                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-gray-800 text-gray-400 border border-gray-700/60">
                       {msg.meta.source === 'groq-agent'
@@ -1530,6 +1532,14 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                     {/* Traces d'exécution de l'agent repliées par défaut sous forme d'accordéon propre */}
                     {isAdmin && !isUser && msg.meta?.toolTrace && msg.meta.toolTrace.length > 0 && (
                       <AgentTraceAccordion toolTrace={msg.meta.toolTrace} />
+                    )}
+
+                    {/* Demande de confirmation interactive pour les actions sensibles (ex: update_identity) */}
+                    {!isUser && msg.meta?.pendingAction && onAgentActionDecision && (
+                      <AgentActionApproval
+                        action={msg.meta.pendingAction}
+                        onDecision={onAgentActionDecision}
+                      />
                     )}
 
                     {/* Deductive chain visual crumb if applicable */}
@@ -1736,7 +1746,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                 type="submit"
                 disabled={isThinking}
                 className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white shadow-lg shadow-emerald-950/50 transition active:scale-95 shrink-0"
-                title={isThinking ? 'KaderBot réfléchit...' : 'Envoyer'}
+                title={isThinking ? 'XHYBRIS Nova réfléchit...' : 'Envoyer'}
               >
                 {isThinking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </button>

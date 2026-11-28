@@ -69,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-400 border-2 border-[#090B10] rounded-full" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-white tracking-wide truncate">KADERBOT</h1>
+              <h1 className="text-base sm:text-lg font-bold text-white tracking-wide truncate">XHYBRIS Nova</h1>
               <p className="text-[11px] sm:text-xs text-gray-400 truncate">Ton assistant personnel</p>
             </div>
           </div>
@@ -120,10 +120,10 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <h1 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
-                  KADERBOT
+                  XHYBRIS
                 </h1>
                 <span className="text-[#10A37F] font-mono text-[10px] sm:text-xs px-1.5 py-0.2 rounded bg-[#10A37F]/15 border border-[#10A37F]/30 font-semibold shrink-0">
-                  NOVA V14
+                  Nova
                 </span>
                 {isAgentActive && (
                   <span className="text-emerald-300 font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/50 font-bold shrink-0 flex items-center gap-1.5 shadow-sm animate-pulse">

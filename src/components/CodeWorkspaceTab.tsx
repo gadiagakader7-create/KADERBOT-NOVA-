@@ -99,7 +99,7 @@ export const CodeWorkspaceTab: React.FC<CodeWorkspaceTabProps> = ({ isAdmin, onB
   const [execMode, setExecMode] = useState<'worker' | 'server'>('worker');
   const [newScriptName, setNewScriptName] = useState('script_test.py');
   const [newScriptCode, setNewScriptCode] = useState(
-    'print("Bonjour depuis le sandbox KADERBOT NOVA")\nresultat = sum(range(1, 11))\nprint("Somme 1..10 =", resultat)'
+    'print("Bonjour depuis le sandbox XHYBRIS Nova")\nresultat = sum(range(1, 11))\nprint("Somme 1..10 =", resultat)'
   );
   const [showCreator, setShowCreator] = useState(false);
 

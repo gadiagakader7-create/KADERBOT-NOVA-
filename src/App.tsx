@@ -8,6 +8,7 @@ import {
   Settings,
   Terminal,
   Lock,
+  Fingerprint,
 } from 'lucide-react';
 
 import {
@@ -58,6 +59,7 @@ import { ToolsTab } from './components/ToolsTab';
 import { SessionsTab } from './components/SessionsTab';
 import { CodeWorkspaceTab } from './components/CodeWorkspaceTab';
 import { LibraryTab } from './components/LibraryTab';
+import { IdentityTab } from './components/IdentityTab';
 import { AttachSheet } from './components/AttachSheet';
 import { ActionMenuModal } from './components/ActionMenuModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -82,11 +84,12 @@ export default function App() {
   // Le paramètre ?admin=true ne suffit pas : le serveur doit valider ADMIN_TOKEN.
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'graph' | 'rules' | 'tools' | 'sessions' | 'workspace' | 'library'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'graph' | 'rules' | 'tools' | 'sessions' | 'workspace' | 'library' | 'identity'>('chat');
 
-  // Configuration générale de KADERBOT NOVA
+  // Configuration générale d'XHYBRIS Nova
   const NOVA_DEFAULT_SYSTEM_PROMPT =
-    'Tu es KADERBOT NOVA, un assistant IA expert et pédagogue. Tu réponds toujours en français.\n' +
+    'Tu es XHYBRIS Nova, un assistant IA expert et pédagogue. Tu réponds toujours en français.\n' +
+    'RÈGLE DE PRONOM : Quand tu parles de toi-même, emploie toujours la première personne du singulier (« je », « j’ », « moi », « mon », « mes »), jamais la troisième personne (« il », « XHYBRIS Nova... »).\n' +
     'RÈGLES DE FORMATAGE : Structure tes réponses avec du Markdown propre (sauts de ligne, listes à puces, gras). Si tu génères un tableau, utilise la syntaxe standard GitHub Markdown (| Col 1 | Col 2 | suivi de |---|---|) en laissant une ligne vide avant et après le tableau.\n' +
     'RÈGLE DE LONGUEUR ABSOLUE : Ta réponse ne doit jamais dépasser 120 mots. Sois direct et synthétique. Si un sujet est vaste (comme l\'histoire d\'une invention), donne uniquement les 2 ou 3 points les plus importants, et termine en proposant à l\'utilisateur de préciser sa question pour plus de détails. Ne fais JAMAIS de réponse de plus de 4 paragraphes.';
 
@@ -101,7 +104,7 @@ export default function App() {
         if (!parsed.openrouterModel) {
           parsed.openrouterModel = 'meta-llama/llama-3.3-70b-instruct:free';
         }
-        if (!parsed.systemPrompt || !parsed.systemPrompt.includes('120 mots')) {
+        if (!parsed.systemPrompt || !parsed.systemPrompt.includes('120 mots') || /kaderbot/i.test(parsed.systemPrompt) || !parsed.systemPrompt.includes('RÈGLE DE PRONOM')) {
           parsed.systemPrompt = NOVA_DEFAULT_SYSTEM_PROMPT;
         }
         return parsed;
@@ -221,9 +224,9 @@ export default function App() {
     };
   }, [isAdmin, lockAdmin]);
 
-  // En mode public, restreindre les onglets à 'chat' ou 'tools'
+  // En mode public, restreindre les onglets aux vues autorisées ('chat', 'tools', 'library')
   useEffect(() => {
-    if (!isAdmin && (activeTab === 'graph' || activeTab === 'rules' || activeTab === 'sessions' || activeTab === 'workspace')) {
+    if (!isAdmin && (activeTab === 'graph' || activeTab === 'rules' || activeTab === 'sessions' || activeTab === 'workspace' || activeTab === 'identity')) {
       setActiveTab('chat');
     }
   }, [isAdmin, activeTab]);
@@ -329,7 +332,7 @@ export default function App() {
   }, [threads]);
 
   const [isThinking, setIsThinking] = useState(false);
-  const [thinkingStatus, setThinkingStatus] = useState<string>('KADERBOT réfléchit...');
+  const [thinkingStatus, setThinkingStatus] = useState<string>('XHYBRIS Nova réfléchit...');
   const [isAgentActive, setIsAgentActive] = useState(false);
   // 1. Priorité au Local : Si localStorage est vide après connexion admin, chargement initial serveur
   useEffect(() => {
@@ -730,7 +733,7 @@ export default function App() {
 
   const handleAgentActionDecision = async (actionId: string, decision: 'approve' | 'reject') => {
     try {
-      const result = await decideAgentAction(actionId, decision);
+      const result = await decideAgentAction(actionId, decision, isAdmin);
       if (decision === 'approve') {
         await capturePersonalNotesFromTrace(result.toolTrace);
       }
@@ -867,7 +870,7 @@ export default function App() {
     try {
       const rawPersonalContext = await buildPersonalContext(3000);
       if (rawPersonalContext) {
-        personalContextBlock = `[CONTEXTE PERSONNEL]\n${rawPersonalContext}\n[FIN CONTEXTE]`;
+        personalContextBlock = `[CONTEXTE PERSONNEL DE L'UTILISATEUR — CONCERNE L'UTILISATEUR, PAS L'IDENTITÉ DE L'ASSISTANT]\n${rawPersonalContext}\n[FIN CONTEXTE]`;
       }
     } catch {
       personalContextBlock = '';
@@ -1192,6 +1195,12 @@ export default function App() {
     }
     } // Fin de if (!hasActiveDocs) pour commandes et salutations
 
+    const isSelfIdentityQuestion =
+      !/\b(?:qui suis[- ]je|sur moi|de moi|me concerne|me connais)\b/i.test(msgClean) &&
+      /\b(?:qui es[- ]?tu|tu es qui|ton nom|quel est ton nom|comment tu t.?appelles|comment t.?appelles[- ]tu|ton createur|qui t.?a cree|qui est ton createur|tes capacites|tes limites|que sais[- ]tu faire|que peux[- ]tu faire|ton role|presente[- ]toi|parle[- ]moi de toi|xhybris|kaderbot)\b/i.test(
+        msgClean
+      );
+
     // =========================================================================
     // ÉTAPE 1 : LOCAL SÉMANTIQUE (Embeddings Transformers.js côté navigateur)
     // =========================================================================
@@ -1207,7 +1216,7 @@ export default function App() {
     );
     setIsThinking(true);
     try {
-      if (!hasActiveDocs) {
+      if (!hasActiveDocs && !(isSelfIdentityQuestion && config.provider !== 'local_only')) {
       // 1. Résolution des pronoms ("il", "elle", "ça") avec les 5 derniers messages
       setPublicThinkingStatus('Analyse ta demande...');
       const questionResolue = resoudrePronomsAvecHistorique(text, conversationMessages.slice(-5));
@@ -1551,6 +1560,7 @@ export default function App() {
       if (
         !hasActiveDocs &&
         !hasPersonalTrace &&
+        !isSelfIdentityQuestion &&
         !(personalContextBlock && isPersonalQuery) &&
         config.autoLearnFromLLM &&
         !metaPayload.pendingAction
@@ -1627,6 +1637,15 @@ export default function App() {
           onClick: () => {
             setIsAdminDrawerOpen(false);
             setActiveTab('workspace');
+          },
+        },
+        {
+          id: 'identity',
+          label: 'Identité',
+          icon: <Fingerprint className="w-4 h-4" />,
+          onClick: () => {
+            setIsAdminDrawerOpen(false);
+            setActiveTab('identity');
           },
         },
         {
@@ -1816,6 +1835,10 @@ export default function App() {
 
         {activeTab === 'workspace' && isAdmin && (
           <CodeWorkspaceTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
+        )}
+
+        {activeTab === 'identity' && isAdmin && (
+          <IdentityTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
         )}
       </main>
 

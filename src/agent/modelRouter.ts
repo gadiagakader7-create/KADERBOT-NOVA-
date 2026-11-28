@@ -107,9 +107,9 @@ export async function runAgentLoop(
 
   try {
     const formattedHistory = history
-      .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'KADERBOT'}: ${h.content}`)
+      .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'XHYBRIS Nova'}: ${h.content}`)
       .join('\n');
-    const fullPrompt = `${systemPrompt || deps.defaultSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${userPrompt}\nKADERBOT:`;
+    const fullPrompt = `${systemPrompt || deps.defaultSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${userPrompt}\nXHYBRIS Nova:`;
 
     const geminiRes = await deps.callGeminiWithFallback(fullPrompt, systemPrompt || deps.defaultSystemPrompt);
     return {
@@ -146,7 +146,7 @@ export async function runAgentLoop(
         systemPrompt,
         {
           'HTTP-Referer': 'https://kaderbot.app',
-          'X-Title': 'KADERBOT NOVA',
+          'X-Title': 'XHYBRIS Nova',
         }
       );
       return {

@@ -230,7 +230,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Sliders className="w-4 h-4 text-emerald-400" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-white">Paramètres KADERBOT NOVA</h2>
+              <h2 className="text-sm sm:text-base font-bold text-white">Paramètres XHYBRIS Nova</h2>
               <p className="text-[11px] text-gray-400">Configuration du cerveau hybride & des moteurs IA</p>
             </div>
           </div>
@@ -593,7 +593,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>Apprentissage Automatique</span>
               </div>
               <p className="text-[11px] text-gray-400 mt-0.5">
-                Lorsque l’IA répond, KADERBOT extrait automatiquement le sujet principal et enrichit son graphe de mémoire local avec un score de confiance adaptatif.
+                Lorsque l’IA répond, XHYBRIS Nova extrait automatiquement le sujet principal et enrichit son graphe de mémoire local avec un score de confiance adaptatif.
               </p>
             </div>
             <input
@@ -612,7 +612,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>Synthèse Vocale (Voix française)</span>
               </div>
               <p className="text-[11px] text-gray-400 mt-0.5">
-                Lit à voix haute les réponses et déductions logiques de KADERBOT.
+                Lit à voix haute les réponses et déductions logiques d'XHYBRIS Nova.
               </p>
             </div>
             <input
@@ -626,7 +626,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* System Prompt Customization */}
           <div>
             <label className="block text-xs font-semibold text-white mb-1.5">
-              Instruction Système (Personnalité de KADERBOT)
+              Instruction Système (Personnalité d'XHYBRIS Nova)
             </label>
             <textarea
               rows={3}

@@ -17,6 +17,7 @@ import {
   runSelfModifyProtocol,
   type TargetedPatchEdit,
 } from './selfModify';
+import { updateIdentitySection } from '../server/identityService';
 
 export type ToolImplementation = (args: Record<string, any>) => Promise<string>;
 
@@ -465,6 +466,27 @@ return {
       return outcome.message;
     } catch (err: any) {
       return `Erreur protocole self_modify : ${err?.message || 'Erreur inconnue'}`;
+    }
+  },
+
+  update_identity: async ({
+    section,
+    action,
+    content,
+  }: {
+    section?: number;
+    action?: 'append' | 'replace';
+    content?: string;
+  }) => {
+    try {
+      const res = await updateIdentitySection(
+        Number(section),
+        action === 'replace' ? 'replace' : 'append',
+        String(content ?? '')
+      );
+      return `${res.message} Le journal (section 8) a été mis à jour automatiquement et l'identité rechargée en mémoire.`;
+    } catch (err: any) {
+      return `Erreur update_identity : ${err?.message || 'Erreur inconnue'}`;
     }
   },
 };

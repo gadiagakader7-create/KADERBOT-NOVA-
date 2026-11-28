@@ -272,7 +272,7 @@ export const KnowledgeGraphTab: React.FC<KnowledgeGraphTabProps> = ({
                   </div>
                 )}
                 <p className="text-xs text-gray-400 mt-1">
-                  Enregistré dans la mémoire cognitive locale de KADERBOT
+                  Enregistré dans la mémoire cognitive locale d'XHYBRIS Nova
                 </p>
               </div>
 
@@ -540,7 +540,7 @@ export const KnowledgeGraphTab: React.FC<KnowledgeGraphTabProps> = ({
             <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-4 animate-pulse">
               <Brain className="w-8 h-8" />
             </div>
-            <h3 className="text-lg font-bold text-white mb-1">Graphe Cognitif de KADERBOT</h3>
+            <h3 className="text-lg font-bold text-white mb-1">Graphe Cognitif d'XHYBRIS Nova</h3>
             <p className="text-xs text-gray-400 leading-relaxed">
               Sélectionne un concept dans la colonne de gauche pour inspecter sa chaîne de déduction, ses
               liens taxonomiques et ses poids de mémoire.

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { TOOL_POLICIES } from './toolRegistry';
 import type { PendingAgentAction } from '../types/agent';
+import { getIdentitySnapshot } from '../server/identityService';
 
 export type PendingActionStore = Pick<Map<string, PendingAgentAction>, 'set'>;
 
@@ -89,6 +90,22 @@ export function validateToolArguments(tool: string, args: Record<string, unknown
       return 'Fournis action="list", action="read", edits: [{search, replace}], search + replace, ou newContent complet pour self_modify.';
     }
   }
+
+  if (tool === 'update_identity') {
+    const sectionNum = Number(args.section);
+    if (!Number.isInteger(sectionNum) || sectionNum < 1 || sectionNum > 10) {
+      return 'Numéro de section invalide (attendu : entier de 1 à 10).';
+    }
+    if (sectionNum === 8) {
+      return "La section 8 (JOURNAL D'ÉVOLUTION) est protégée et mise à jour automatiquement.";
+    }
+    if (!['append', 'replace'].includes(String(args.action))) {
+      return 'Paramètre action invalide (attendu : "append" ou "replace").';
+    }
+    if (!isNonEmptyString(args.content) || String(args.content).length > 5000) {
+      return 'Le contenu de la section doit être une chaîne non vide (max 5000 caractères).';
+    }
+  }
   return null;
 }
 
@@ -99,6 +116,13 @@ export function summarizePendingAction(tool: string, args: Record<string, unknow
   if (tool === 'send_message') return `Envoyer un message ${String(args.channel)} à ${String(args.target)} : « ${String(args.text).slice(0, 180)} »`;
   if (tool === 'create_event') return `Créer l’événement « ${String(args.title || 'sans titre')} »`;
   if (tool === 'self_modify') return `Proposer un patch sur « ${String(args.targetPath || '')} »`;
+  if (tool === 'update_identity') {
+    const sectionNum = Number(args.section);
+    const snap = getIdentitySnapshot();
+    const secTitle = snap.sections.find(s => s.number === sectionNum)?.title || `Section ${sectionNum}`;
+    const actionLabel = args.action === 'replace' ? 'remplacer' : 'ajouter à';
+    return `Modifier l'identité — ${actionLabel} « ${sectionNum}. ${secTitle} » : « ${String(args.content || '').trim().slice(0, 180)} »`;
+  }
   return `Autoriser l’action ${tool}`;
 }
 

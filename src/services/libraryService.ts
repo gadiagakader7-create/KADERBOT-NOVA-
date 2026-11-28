@@ -166,7 +166,7 @@ export async function exportLibrary(): Promise<string> {
   const docs = await listDocs();
   return JSON.stringify(
     {
-      app: 'KADERBOT NOVA',
+      app: 'XHYBRIS Nova',
       version: 1,
       exportedAt: new Date().toISOString(),
       docs,

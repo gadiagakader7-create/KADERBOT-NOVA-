@@ -14,6 +14,11 @@ import {
   rejectPatch,
   runSelfModifyProtocol,
 } from '../agent/selfModify';
+import {
+  getIdentitySnapshot,
+  restoreIdentityBackup,
+  saveFullIdentityContent,
+} from './identityService';
 
 export interface AdminRoutesDeps {
   requireAdmin: RequestHandler;
@@ -249,6 +254,34 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       return res.json({ ok: true, patch: rejected });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Impossible de rejeter le patch.' });
+    }
+  });
+
+  // === GESTION ADMIN DE L'IDENTITÉ (AUCUNE ROUTE PUBLIQUE) ===
+  app.get('/api/admin/identity', adminGuard, (_req, res) => {
+    try {
+      return res.json({ ok: true, ...getIdentitySnapshot() });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Erreur lecture du fichier d'identité." });
+    }
+  });
+
+  app.post('/api/admin/identity', adminGuard, async (req, res) => {
+    try {
+      const { content } = req.body || {};
+      const snapshot = await saveFullIdentityContent(String(content ?? ''));
+      return res.json({ ok: true, ...snapshot });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || "Impossible d'enregistrer l'identité." });
+    }
+  });
+
+  app.post('/api/admin/identity/restore', adminGuard, async (_req, res) => {
+    try {
+      const snapshot = await restoreIdentityBackup();
+      return res.json({ ok: true, ...snapshot });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || "Impossible de restaurer la version précédente." });
     }
   });
 

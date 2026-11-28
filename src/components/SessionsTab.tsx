@@ -166,7 +166,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
       const a = document.createElement('a');
       a.href = url;
       const suffix = mode === 'console' ? 'terminal' : mode === 'gui' ? 'tkinter' : 'auto';
-      a.download = `kaderbot_v14_pydroid_${suffix}_${activeSession}.py`;
+      a.download = `xhybris_nova_pydroid_${suffix}_${activeSession}.py`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -235,7 +235,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
           });
           alert('Sauvegarde importée avec succès dans la session active !');
         } else {
-          alert('Fichier JSON invalide pour KADERBOT.');
+          alert('Fichier JSON invalide pour XHYBRIS Nova.');
         }
       } catch (err) {
         alert('Erreur lors du décodage du fichier JSON.');
@@ -467,7 +467,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
               <strong>Pydroid 3 n'inclut pas Tkinter par défaut</strong> : Sur Android, Tkinter dépend d'un serveur X11. Sans le plugin <em>&ldquo;Pydroid repository plugin&rdquo;</em> (disponible sur le Play Store), Python plante dès <code>import tkinter</code>.
             </li>
             <li>
-              <strong>Le Mode Terminal (Console) est la solution idéale</strong> : Il s'exécute directement dans la console native de Pydroid 3, sans aucun plugin externe, avec toutes les capacités cognitives de KaderBot.
+              <strong>Le Mode Terminal (Console) est la solution idéale</strong> : Il s'exécute directement dans la console native de Pydroid 3, sans aucun plugin externe, avec toutes les capacités cognitives d'XHYBRIS Nova.
             </li>
             <li>
               <strong>Sécurité Base64</strong> : Les données étaient précédemment sujettes à des erreurs de parsing JSON (<code>null</code> au lieu de <code>None</code>). C'est désormais 100% corrigé.

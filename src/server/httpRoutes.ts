@@ -4,7 +4,11 @@ import JSZip from 'jszip';
 import type { Express, RequestHandler } from 'express';
 import type { PendingAgentAction } from '../types/agent';
 import type { ModelRouterDeps } from '../agent/modelRouter';
-import { ADMIN_TOOLS, PUBLIC_TOOLS } from '../agent/toolRegistry';
+import { ADMIN_TOOLS, PUBLIC_TOOLS, TOOL_POLICIES } from '../agent/toolRegistry';
+import {
+  getEffectiveAgentSystemPrompt,
+  getEffectiveDefaultSystemPrompt,
+} from './identityService';
 
 type AgentActionLog = Record<string, unknown>;
 type KaderbotEvent = Record<string, unknown>;
@@ -170,7 +174,7 @@ app.post('/api/openrouter/test', requireAdmin, async (req, res) => {
         Authorization: `Bearer ${keyToUse.trim()}`,
         'Content-Type': 'application/json',
         'HTTP-Referer': 'https://kaderbot.app',
-        'X-Title': 'KADERBOT NOVA',
+        'X-Title': 'XHYBRIS Nova',
       },
       body: JSON.stringify({
         model: resolvedModel,
@@ -221,10 +225,11 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Prompt requis' });
     }
 
+    const effectiveSystemPrompt = getEffectiveDefaultSystemPrompt(systemPrompt);
     const formattedHistory = history
-      .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'KADERBOT'}: ${h.content}`)
+      .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'XHYBRIS Nova'}: ${h.content}`)
       .join('\n');
-    const fullPrompt = `${systemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nKADERBOT:`;
+    const fullPrompt = `${effectiveSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nXHYBRIS Nova:`;
 
     // A. OpenRouter Provider (Exclusively using process.env.OPENROUTER_API_KEY)
     if (provider === 'openrouter') {
@@ -245,7 +250,7 @@ app.post('/api/chat', async (req, res) => {
       try {
         const { text, actualModel } = await callOpenRouterWithFallback(
           prompt,
-          systemPrompt,
+          effectiveSystemPrompt,
           serverOpenRouterKey,
           openrouterModel,
           history
@@ -281,7 +286,7 @@ app.post('/api/chat', async (req, res) => {
       }
 
       try {
-        const { text, actualModel } = await callGroqWithFallback(prompt, systemPrompt, serverGroqKey, groqModel, history);
+        const { text, actualModel } = await callGroqWithFallback(prompt, effectiveSystemPrompt, serverGroqKey, groqModel, history);
         return res.json({ text, provider: 'groq', model: actualModel });
       } catch (groqErr: any) {
         console.warn(`Groq indisponible (${groqErr.message}), bascule de secours sur Gemini...`);
@@ -301,7 +306,7 @@ app.post('/api/chat', async (req, res) => {
     return res.json({ text: geminiRes.text, provider: 'gemini', model: geminiRes.model });
   } catch (error: any) {
     console.error('Erreur /api/chat:', error);
-    return res.status(500).json({ error: error.message || 'Erreur serveur KADERBOT' });
+    return res.status(500).json({ error: error.message || 'Erreur serveur XHYBRIS Nova' });
   }
 });
 
@@ -572,15 +577,13 @@ app.post('/api/agent', async (req, res) => {
     const normalizedPrompt = prompt.toLowerCase();
     const forceAdminAgent =
       isAdminAuthenticated &&
-      /(\bsrc\b|src\/|patch|self_modify|self-?modify|code_workspace|execute_code|workspace|fichier|modifi|am[ée]lior|inspect|analys|lis\b|lire\b|ex[ée]cut|python|javascript|test|code)/i.test(
+      /(\bsrc\b|src\/|patch|self_modify|self-?modify|code_workspace|execute_code|workspace|fichier|modifi|am[ée]lior|inspect|analys|lis\b|lire\b|ex[ée]cut|python|javascript|test|code|identit[ée]|update_identity)/i.test(
         normalizedPrompt
       );
     const intent = forceAdminAgent ? 'AGENT' : await classifyIntentWithRouter(prompt, history);
 
     const basePrompt = systemPrompt || agentSystemPrompt;
-    const effectiveSystemPrompt = isAdminAuthenticated
-      ? `${basePrompt}\n\n[MODE ADMIN ATELIER ACTIF]\nOutils admin supplémentaires disponibles :\n- self_modify : pour explorer src/ (action="list"), lire un fichier de src/ en lecture seule (action="read", targetPath="src/...", avec startLine/endLine pour les gros fichiers), puis proposer un patch virtuel en_attente. Pour modifier un grand fichier sans risque, utilise edits: [{ search, replace }, ...] (ou search/replace pour un seul bloc). Retourne toujours le patchId et le diff proposés, sans jamais modifier src/ directement.\n- code_workspace : gérer les fichiers virtuels dans /workspace/ (generated/, patches/, tests/). Ne l'utilise jamais pour src/.\n- execute_code : exécuter du Python ou JavaScript en sandbox isolé.`
-      : basePrompt;
+    const effectiveSystemPrompt = getEffectiveAgentSystemPrompt(basePrompt, isAdminAuthenticated);
 
     if (intent === 'CHAT') {
       const serverGroqKey = process.env.GROQ_API_KEY?.trim();
@@ -611,9 +614,9 @@ app.post('/api/agent', async (req, res) => {
       // Fallback Gemini direct si Groq chat a échoué ou pas de clé
       try {
         const formattedHistory = history
-          .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'KADERBOT'}: ${h.content}`)
+          .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'XHYBRIS Nova'}: ${h.content}`)
           .join('\n');
-        const fullPrompt = `${effectiveSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nKADERBOT:`;
+        const fullPrompt = `${effectiveSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nXHYBRIS Nova:`;
         const geminiRes = await callGeminiWithFallback(fullPrompt, effectiveSystemPrompt);
         return res.json({
           text: geminiRes.text,
@@ -649,8 +652,19 @@ app.post('/api/agent/action', async (req, res) => {
   }
 
   const action = pendingAgentActions.get(actionId);
-  pendingAgentActions.delete(actionId);
   if (!action) return res.status(404).json({ error: 'Action introuvable ou déjà traitée.' });
+
+  if (TOOL_POLICIES[action.tool]?.adminOnly) {
+    let isAdminAuthenticated = false;
+    requireAdmin(req, res, () => {
+      isAdminAuthenticated = true;
+    });
+    if (!isAdminAuthenticated) {
+      return;
+    }
+  }
+
+  pendingAgentActions.delete(actionId);
   if (Date.parse(action.expiresAt) <= Date.now()) {
     appendActionLog({ tool: action.tool, args: action.args, status: 'expired', message: 'Confirmation expirée.' });
     return res.status(410).json({ error: 'Cette demande de confirmation a expiré.' });
@@ -756,9 +770,9 @@ app.post('/api/export-pydroid', requireAdmin, (req, res) => {
     const pythonScript = `# -*- coding: utf-8 -*-
 """
 ================================================================================
-KADERBOT NOVA V14 - APPLICATION COMPLETE MULTI-MODE POUR PYDROID 3 (ANDROID)
+XHYBRIS NOVA V14 - APPLICATION COMPLETE MULTI-MODE POUR PYDROID 3 (ANDROID)
 ================================================================================
-Généré par KADERBOT NOVA Web Studio.
+Généré par XHYBRIS Nova Web Studio.
 Ce script est conçu pour fonctionner SANS AUCUN CRASH sur Pydroid 3 (Android).
 
 CARACTERISTIQUES :
@@ -796,7 +810,7 @@ MODEL_GROQ = "${resolvedModel}"
 GROQ_ACTIF = bool(API_KEY.strip())
 
 SYSTEM_PROMPT = (
-    "Tu es KADERBOT, un assistant cognitif sympa, concis et curieux. "
+    "Tu es XHYBRIS Nova, un assistant cognitif sympa, concis et curieux. "
     "Tu réponds toujours en français, en 2 à 4 phrases maximum."
 )
 
@@ -1073,7 +1087,7 @@ def construire_prompt_contextuel_nova(question):
     else:
         bloc_ctx = "[MÉMOIRE LOCALE]\\nAucun fait spécifique stocké. Réponds avec fluidité et concision."
 
-    return f"{SYSTEM_PROMPT}\\n\\n{bloc_ctx}\\n\\nUtilisateur: {question}\\nKADERBOT Nova:"
+    return f"{SYSTEM_PROMPT}\\n\\n{bloc_ctx}\\n\\nUtilisateur: {question}\\nXHYBRIS Nova:"
 
 # ==============================================================================
 # APPEL API GROQ
@@ -1099,7 +1113,7 @@ def appeler_groq_sync(prompt, history_list):
         headers={
             "Authorization": f"Bearer {API_KEY.strip()}",
             "Content-Type": "application/json",
-            "User-Agent": "kaderbot-pydroid-v14"
+            "User-Agent": "xhybris-nova-pydroid-v14"
         }
     )
     try:
@@ -1208,7 +1222,7 @@ def traiter_message_texte(texte):
 def lancer_mode_console():
     banner = f"""
 ================================================================================
-          KADERBOT NOVA V14 - MOTEUR COGNITIF HYBRIDE (PYDROID 3)
+          XHYBRIS NOVA V14 - MOTEUR COGNITIF HYBRIDE (PYDROID 3)
 ================================================================================
 [INFO] Mémoire locale chargée : {len(memoire)} entrées | {len(regles)} règles | {len(liens)} liens
 [INFO] Modèle Groq actif : {"OUI (" + MODEL_GROQ + ")" if GROQ_ACTIF else "NON (Mode local seul)"}
@@ -1230,16 +1244,16 @@ Commandes utiles :
                 continue
 
             if user_input.lower() in ["quitter", "exit", "quit", "q"]:
-                print("\\n[KADERBOT] Au revoir et à bientôt ! Données sauvegardées.")
+                print("\\n[XHYBRIS Nova] Au revoir et à bientôt ! Données sauvegardées.")
                 sauvegarder_donnees()
                 break
 
             source, reponse = traiter_message_texte(user_input)
-            prefixe = f"[KADERBOT | {source}]"
+            prefixe = f"[XHYBRIS Nova | {source}]"
             print(f"\\n{prefixe}\\n{reponse}")
 
         except (KeyboardInterrupt, EOFError):
-            print("\\n\\n[KADERBOT] Interruption détectée. Données sauvegardées.")
+            print("\\n\\n[XHYBRIS Nova] Interruption détectée. Données sauvegardées.")
             sauvegarder_donnees()
             break
         except Exception as err:
@@ -1258,10 +1272,10 @@ def lancer_mode_tkinter():
         lancer_mode_console()
         return
 
-    class KaderbotTkApp:
+    class XhybrisTkApp:
         def __init__(self, root):
             self.root = root
-            self.root.title("KADERBOT NOVA V14 - Pydroid 3")
+            self.root.title("XHYBRIS Nova - Pydroid 3")
             self.root.geometry("480x760")
             self.root.configure(bg="#050508")
 
@@ -1269,7 +1283,7 @@ def lancer_mode_tkinter():
             top_frame = tk.Frame(root, bg="#090B10", padx=10, pady=8)
             top_frame.pack(fill=tk.X)
 
-            title_lbl = tk.Label(top_frame, text="KADERBOT NOVA V14", fg="#10A37F", bg="#090B10", font=("Arial", 13, "bold"))
+            title_lbl = tk.Label(top_frame, text="XHYBRIS Nova", fg="#10A37F", bg="#090B10", font=("Arial", 13, "bold"))
             title_lbl.pack(side=tk.LEFT)
 
             self.stats_lbl = tk.Label(top_frame, text=f"{len(memoire)} faits", fg="#718096", bg="#090B10", font=("Arial", 9))
@@ -1301,7 +1315,7 @@ def lancer_mode_tkinter():
             send_btn = tk.Button(bottom_frame, text="Envoyer", bg="#10A37F", fg="#FFFFFF", font=("Arial", 10, "bold"), bd=0, padx=12, pady=6, command=self.envoyer)
             send_btn.pack(side=tk.RIGHT)
 
-            self.ajouter_message("KADERBOT", "Bonjour ! Je suis KADERBOT NOVA V14. Pose-moi une question ou utilise 'retiens: sujet = définition'.", "bot")
+            self.ajouter_message("XHYBRIS Nova", "Bonjour ! Je suis XHYBRIS Nova. Pose-moi une question ou utilise 'retiens: sujet = définition'.", "bot")
 
         def prefill(self, text):
             self.entry.delete(0, tk.END)
@@ -1323,11 +1337,11 @@ def lancer_mode_tkinter():
             self.ajouter_message("Toi", txt, "user")
             source, rep = traiter_message_texte(txt)
             self.stats_lbl.config(text=f"{len(memoire)} faits")
-            self.ajouter_message(f"KADERBOT | {source}", rep, "bot")
+            self.ajouter_message(f"XHYBRIS Nova | {source}", rep, "bot")
 
     try:
         root = tk.Tk()
-        app = KaderbotTkApp(root)
+        app = XhybrisTkApp(root)
         root.mainloop()
     except Exception as e:
         print(f"[!] Erreur au lancement de l'interface graphique Tkinter ({e}).")
@@ -1352,10 +1366,10 @@ if __name__ == "__main__":
 
     const filename =
       mode === 'console'
-        ? 'kaderbot_v14_pydroid_terminal.py'
+        ? 'xhybris_nova_pydroid_terminal.py'
         : mode === 'gui'
-        ? 'kaderbot_v14_pydroid_tkinter.py'
-        : 'kaderbot_v14_pydroid.py';
+        ? 'xhybris_nova_pydroid_tkinter.py'
+        : 'xhybris_nova_pydroid.py';
 
     res.setHeader('Content-Type', 'text/x-python');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

@@ -579,6 +579,40 @@ export const apiService = {
     return await res.json();
   },
 
+  async getAdminIdentity(): Promise<IdentitySnapshotDto> {
+    const res = await adminFetch('/api/admin/identity');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de charger l'identité (${res.status}).`);
+    }
+    return data;
+  },
+
+  async saveAdminIdentity(content: string): Promise<IdentitySnapshotDto> {
+    const res = await adminFetch('/api/admin/identity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible d'enregistrer l'identité (${res.status}).`);
+    }
+    return data;
+  },
+
+  async restoreAdminIdentity(): Promise<IdentitySnapshotDto> {
+    const res = await adminFetch('/api/admin/identity/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de restaurer l'identité (${res.status}).`);
+    }
+    return data;
+  },
+
   async extractFileText(file: File): Promise<{
     name: string;
     type: string;
@@ -624,15 +658,52 @@ export interface AgentActionDecisionResponse {
   toolTrace: ToolExecutionTrace[];
 }
 
+export interface IdentitySectionDto {
+  number: number;
+  title: string;
+  fullHeading: string;
+  content: string;
+}
+
+export interface IdentitySnapshotDto {
+  ok?: boolean;
+  content: string;
+  sections: IdentitySectionDto[];
+  hasBackup: boolean;
+  journal: string;
+  lastLoadedAt: string;
+  persistence: {
+    primaryPath: string;
+    mirrorPath: string;
+    mirrorActive: boolean;
+    github: {
+      configured: boolean;
+      repo: string;
+      branch: string;
+      lastSyncedAt?: string;
+      ok?: boolean;
+      error?: string;
+    };
+  };
+}
+
 export async function decideAgentAction(
   actionId: string,
-  decision: 'approve' | 'reject'
+  decision: 'approve' | 'reject',
+  useAdmin = false
 ): Promise<AgentActionDecisionResponse> {
-  const res = await fetch('/api/agent/action', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ actionId, decision }),
-  });
+  const sendWithAdmin = useAdmin || hasAdminSession();
+  const res = sendWithAdmin
+    ? await adminFetch('/api/agent/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actionId, decision }),
+      })
+    : await fetch('/api/agent/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actionId, decision }),
+      });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `Erreur HTTP ${res.status}` }));

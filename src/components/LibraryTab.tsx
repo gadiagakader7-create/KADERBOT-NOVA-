@@ -181,7 +181,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
             <span>Bibliothèque</span>
           </h2>
           <p className="text-xs text-gray-400 mt-1">
-            Active jusqu’à 3 documents pour enrichir les réponses de KaderBot dans la discussion courante.
+            Active jusqu’à 3 documents pour enrichir les réponses d’XHYBRIS Nova dans la discussion courante.
           </p>
         </div>
 

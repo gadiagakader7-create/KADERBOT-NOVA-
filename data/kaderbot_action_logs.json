@@ -35,5 +35,17 @@
     "message": "Événement « Réunion projet » créé. Ajoute-le à ton agenda Google ici : https://calendar.google.com/calendar/render?action=TEMPLATE&text=R%C3%A9union+projet&dates=20261109T140000Z%2F20261109T150000Z&location=Paris",
     "id": "5906dced-6347-490a-a6b7-2a50e54a5706",
     "createdAt": "2026-11-08T14:27:20.843Z"
+  },
+  {
+    "tool": "update_identity",
+    "args": {
+      "section": 2,
+      "action": "append",
+      "content": "Action tool verified"
+    },
+    "status": "success",
+    "message": "Identité mise à jour dans la section 2. MISSION ET PERSONNALITÉ (append). Le journal (section 8) a été mis à jour automatiquement et l'identité rechargée en mémoire.",
+    "id": "04c7ba6e-d958-4a64-bcce-2caa5d3b183b",
+    "createdAt": "2026-11-28T20:19:16.159Z"
   }
 ]
