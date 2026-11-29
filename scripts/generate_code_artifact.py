@@ -18,6 +18,7 @@ files_to_include = [
     ('tsconfig.json', 'json', 'Configuration TypeScript'),
     ('vite.config.ts', 'typescript', 'Configuration du bundler Vite, aliases et shims'),
     ('capacitor.config.ts', 'typescript', 'Configuration Capacitor Android et plugin OTA self-hosted (@capgo/capacitor-updater)'),
+    ('.github/workflows/android-build.yml', 'yaml', 'Workflow GitHub Actions de compilation automatique de l\'APK Android Debug'),
     ('index.html', 'html', 'Point d\'entrée HTML et métadonnées PWA/SEO'),
     ('server.ts', 'typescript', 'Orchestrateur Express serveur, initialisation, routes OTA mobiles et démarrage'),
     ('scripts/prepare-ota-bundle.sh', 'bash', 'Script Termux/Linux de build, archivage ZIP, SHA-256 et upload OTA vers Render'),
