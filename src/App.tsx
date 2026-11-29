@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Brain,
   Scale,
@@ -79,8 +80,10 @@ import {
   deleteNote,
   listNotes,
 } from './services/personalMemory';
+import { initOtaOnStartup } from './services/otaService';
 
 export default function App() {
+  const isMobileNative = typeof window !== 'undefined' && Capacitor.isNativePlatform();
   // Le paramètre ?admin=true ne suffit pas : le serveur doit valider ADMIN_TOKEN.
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -128,10 +131,10 @@ export default function App() {
 
   // Le paramètre ?admin=true ouvre l'écran d'authentification à chaque visite/rechargement.
   // Le serveur exige ADMIN_TOKEN + ADMIN_AUTH_KEYWORD pour délivrer une session en mémoire.
-  const readAdminUrlParam = () => {
-    if (typeof window === 'undefined') return false;
+  const readAdminUrlParam = useCallback(() => {
+    if (typeof window === 'undefined' || isMobileNative) return false;
     return new URLSearchParams(window.location.search).get('admin') === 'true';
-  };
+  }, [isMobileNative]);
 
   const [hasAdminUrlParam, setHasAdminUrlParam] = useState<boolean>(() => readAdminUrlParam());
 
@@ -161,6 +164,7 @@ export default function App() {
   }, [lockAdmin]);
 
   const handleAdminAuthenticated = useCallback((sessionId: string, tokenToSave: string) => {
+    if (isMobileNative) return;
     activateAdminSession(sessionId);
     const trimmedToken = tokenToSave.trim();
     if (trimmedToken) {
@@ -174,7 +178,7 @@ export default function App() {
       });
     }
     setIsAdmin(true);
-  }, []);
+  }, [isMobileNative]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -194,7 +198,12 @@ export default function App() {
       window.removeEventListener('popstate', handlePopState);
       unsubscribe();
     };
-  }, [lockAdmin]);
+  }, [lockAdmin, readAdminUrlParam]);
+
+  // Vérification OTA silencieuse et non bloquante au démarrage (application mobile uniquement)
+  useEffect(() => {
+    void initOtaOnStartup('production');
+  }, []);
 
   // Verrouillage automatique côté client après 30 min sans interaction utilisateur.
   useEffect(() => {
@@ -1891,8 +1900,8 @@ export default function App() {
         onFileAdded={handleAttachFileAdded}
       />
 
-      {/* Écran d'authentification administrateur (?admin=true tant que non authentifié) */}
-      {hasAdminUrlParam && !isAdmin && (
+      {/* Écran d'authentification administrateur (?admin=true tant que non authentifié, désactivé dans l'APK mobile) */}
+      {!isMobileNative && hasAdminUrlParam && !isAdmin && (
         <AdminAuthScreen
           savedToken={config.adminToken || ''}
           onAuthenticated={handleAdminAuthenticated}

@@ -1,4 +1,18 @@
+import { Capacitor } from '@capacitor/core';
 import { MemoryStore, RulesStore, LinksStore, SynonymsStore, ToolExecutionTrace, PendingAgentAction } from '../types/kaderbot';
+import { getMobileApiBaseUrl } from './otaService';
+
+export function resolveApiUrl(path: string): string {
+  if (!path.startsWith('/')) return path;
+  const envBase =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
+      ? String(import.meta.env.VITE_API_BASE_URL).trim()
+      : '';
+  if (Capacitor.isNativePlatform() || Boolean(envBase)) {
+    return `${getMobileApiBaseUrl()}${path}`;
+  }
+  return path;
+}
 
 let activeAdminSessionId: string | null = null;
 
@@ -86,7 +100,8 @@ async function adminFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
     ...getAdminHeaders(),
   };
 
-  const res = await fetch(input, {
+  const resolvedInput = typeof input === 'string' ? resolveApiUrl(input) : input;
+  const res = await fetch(resolvedInput, {
     ...init,
     headers: mergedHeaders,
   });
@@ -143,7 +158,7 @@ export const apiService = {
     }
 
     try {
-      const res = await fetch('/api/admin/session', {
+      const res = await fetch(resolveApiUrl('/api/admin/session'), {
         method: 'POST',
         headers,
         body: JSON.stringify({ keyword: params.keyword }),
@@ -180,7 +195,7 @@ export const apiService = {
     if (!sid) return;
 
     try {
-      await fetch('/api/admin/logout', {
+      await fetch(resolveApiUrl('/api/admin/logout'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -194,7 +209,7 @@ export const apiService = {
   async chat(params: ChatApiParams): Promise<ChatApiResponse> {
     // Strip any sensitive keys - Server exclusively uses process.env keys
     const { prompt, history, provider, groqModel, openrouterModel, systemPrompt } = params as any;
-    const res = await fetch('/api/chat', {
+    const res = await fetch(resolveApiUrl('/api/chat'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -263,7 +278,7 @@ export const apiService = {
     openrouterModel?: string;
   }): Promise<string> {
     const { theme, count, style, styleDesc, provider, groqModel, openrouterModel } = params as any;
-    const res = await fetch('/api/idees', {
+    const res = await fetch(resolveApiUrl('/api/idees'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -294,7 +309,7 @@ export const apiService = {
     openrouterModel?: string;
   }): Promise<string> {
     const { text, targetLang, provider, groqModel, openrouterModel } = params as any;
-    const res = await fetch('/api/traduis', {
+    const res = await fetch(resolveApiUrl('/api/traduis'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -322,7 +337,7 @@ export const apiService = {
     openrouterModel?: string;
   }): Promise<string> {
     const { text, provider, groqModel, openrouterModel } = params as any;
-    const res = await fetch('/api/corrige', {
+    const res = await fetch(resolveApiUrl('/api/corrige'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -349,7 +364,7 @@ export const apiService = {
     openrouterModel?: string;
   }): Promise<string> {
     const { text, provider, groqModel, openrouterModel } = params as any;
-    const res = await fetch('/api/resume', {
+    const res = await fetch(resolveApiUrl('/api/resume'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -450,7 +465,7 @@ export const apiService = {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...params, isAdmin: true }),
         })
-      : await fetch('/api/agent', {
+      : await fetch(resolveApiUrl('/api/agent'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...params, isAdmin: false }),
@@ -574,7 +589,7 @@ export const apiService = {
   },
 
   async checkHealth(): Promise<{ ok: boolean }> {
-    const res = await fetch('/api/health');
+    const res = await fetch(resolveApiUrl('/api/health'));
     if (!res.ok) return { ok: false };
     return await res.json();
   },
@@ -620,7 +635,7 @@ export const apiService = {
     text: string;
   }> {
     const buffer = await file.arrayBuffer();
-    const res = await fetch('/api/files/extract', {
+    const res = await fetch(resolveApiUrl('/api/files/extract'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -699,7 +714,7 @@ export async function decideAgentAction(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actionId, decision }),
       })
-    : await fetch('/api/agent/action', {
+    : await fetch(resolveApiUrl('/api/agent/action'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actionId, decision }),
@@ -729,7 +744,7 @@ export async function sendAgentMessage(
           body: JSON.stringify({ prompt, history, isAdmin: true }),
           signal: controller.signal,
         })
-      : await fetch('/api/agent', {
+      : await fetch(resolveApiUrl('/api/agent'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt, history, isAdmin: false }),

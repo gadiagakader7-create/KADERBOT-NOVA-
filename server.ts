@@ -1,5 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
+import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { AGENT_TOOLS, TOOL_POLICIES } from './src/agent/toolRegistry';
@@ -21,6 +23,7 @@ import {
 } from './src/server/llmProviders';
 import { getIdentitySnapshot } from './src/server/identityService';
 import {
+  DATA_DIR,
   MEMORY_FILE,
   NOTES_FILE,
   ACTION_LOG_FILE,
@@ -44,7 +47,47 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
+
+// CORS strict réservé uniquement aux origines WebView Capacitor sur les routes publiques
+const CAPACITOR_ALLOWED_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+]);
+const MOBILE_PUBLIC_EXACT_PATHS = new Set([
+  '/api/chat',
+  '/api/agent',
+  '/api/agent/action',
+  '/api/files/extract',
+  '/api/idees',
+  '/api/traduis',
+  '/api/corrige',
+  '/api/resume',
+  '/api/health',
+  '/health',
+  '/api/mobile/update',
+]);
+
+app.use((req, res, next) => {
+  const origin = req.header('origin');
+  const isAllowedPublicRoute =
+    MOBILE_PUBLIC_EXACT_PATHS.has(req.path) ||
+    req.path.startsWith('/mobile-bundles/') ||
+    req.path.startsWith('/api/mobile/bundles/');
+
+  if (origin && CAPACITOR_ALLOWED_ORIGINS.has(origin) && isAllowedPublicRoute) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-File-Name');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+  }
+  return next();
+});
 
 // === 1. CONFIGURATION & SÉCURITÉ ===
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
@@ -174,6 +217,252 @@ if (workspaceReload.corrupted) {
 app.get('/health', (_req, res) => {
   return res.json({ ok: true });
 });
+
+// === 4d. MISES À JOUR OTA MOBILE (CAPACITOR SELF-HOSTED) ===
+const MOBILE_BUNDLES_DIR = path.resolve(DATA_DIR, 'mobile-bundles');
+const MOBILE_BUNDLE_META_FILE = path.resolve(DATA_DIR, 'mobile-bundle.json');
+const MAX_MOBILE_BUNDLE_BYTES = 50 * 1024 * 1024; // 50 Mo max
+
+if (!fs.existsSync(MOBILE_BUNDLES_DIR)) {
+  fs.mkdirSync(MOBILE_BUNDLES_DIR, { recursive: true });
+}
+
+interface MobileBundleMeta {
+  version: string;
+  channel: string;
+  filename: string;
+  checksum: string;
+  sizeBytes: number;
+  updatedAt: string;
+}
+
+interface ParsedMultipartPart {
+  name: string;
+  filename?: string;
+  content: Buffer;
+}
+
+function parseMultipartFormData(body: Buffer, contentType: string): ParsedMultipartPart[] {
+  const match = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  const boundary = match?.[1] || match?.[2];
+  if (!boundary) return [];
+
+  const delimiter = Buffer.from(`--${boundary}`, 'latin1');
+  const parts: ParsedMultipartPart[] = [];
+  let offset = body.indexOf(delimiter);
+
+  while (offset !== -1) {
+    let partStart = offset + delimiter.length;
+    if (partStart + 2 <= body.length && body.subarray(partStart, partStart + 2).toString('latin1') === '--') {
+      break;
+    }
+    if (partStart + 2 <= body.length && body[partStart] === 13 && body[partStart + 1] === 10) {
+      partStart += 2;
+    }
+
+    const nextBoundary = body.indexOf(delimiter, partStart);
+    if (nextBoundary === -1) break;
+
+    let partRaw = body.subarray(partStart, nextBoundary);
+    if (partRaw.length >= 2 && partRaw[partRaw.length - 2] === 13 && partRaw[partRaw.length - 1] === 10) {
+      partRaw = partRaw.subarray(0, partRaw.length - 2);
+    }
+
+    const headerEnd = partRaw.indexOf('\r\n\r\n');
+    if (headerEnd !== -1) {
+      const headerStr = partRaw.subarray(0, headerEnd).toString('utf8');
+      const content = partRaw.subarray(headerEnd + 4);
+      const nameMatch = headerStr.match(/name="([^"]+)"/i);
+      const filenameMatch = headerStr.match(/filename="([^"]*)"/i);
+      if (nameMatch?.[1]) {
+        parts.push({
+          name: nameMatch[1],
+          filename: filenameMatch?.[1],
+          content,
+        });
+      }
+    }
+
+    offset = nextBoundary;
+  }
+
+  return parts;
+}
+
+function readMobileBundleMeta(): MobileBundleMeta | null {
+  try {
+    if (!fs.existsSync(MOBILE_BUNDLE_META_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(MOBILE_BUNDLE_META_FILE, 'utf-8'));
+    if (
+      !raw ||
+      typeof raw.version !== 'string' ||
+      typeof raw.filename !== 'string' ||
+      typeof raw.checksum !== 'string'
+    ) {
+      return null;
+    }
+    if (!/^[a-zA-Z0-9._-]+\.zip$/.test(raw.filename)) return null;
+    const bundlePath = path.resolve(MOBILE_BUNDLES_DIR, raw.filename);
+    if (!bundlePath.startsWith(MOBILE_BUNDLES_DIR + path.sep) || !fs.existsSync(bundlePath)) {
+      return null;
+    }
+    return raw as MobileBundleMeta;
+  } catch {
+    return null;
+  }
+}
+
+function isZipBuffer(buf: Buffer): boolean {
+  return buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+}
+
+function pruneOldMobileBundles(keepFilename: string): void {
+  try {
+    const entries = fs
+      .readdirSync(MOBILE_BUNDLES_DIR)
+      .filter(f => f.endsWith('.zip') && f !== keepFilename)
+      .map(f => {
+        const full = path.resolve(MOBILE_BUNDLES_DIR, f);
+        return { name: f, full, mtimeMs: fs.statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    // Conserve au maximum les 2 anciens bundles précédents + l'actif
+    for (const oldFile of entries.slice(2)) {
+      fs.unlinkSync(oldFile.full);
+    }
+  } catch (err) {
+    console.warn('[OTA] Nettoyage anciens bundles ignoré:', err);
+  }
+}
+
+app.get('/api/mobile/update', (req, res) => {
+  const meta = readMobileBundleMeta();
+  if (!meta) {
+    return res.status(404).json({ error: 'Aucun bundle OTA disponible.' });
+  }
+
+  const requestedChannel = typeof req.query.channel === 'string' ? req.query.channel.trim() : '';
+  if (requestedChannel && meta.channel && requestedChannel !== meta.channel) {
+    return res.status(404).json({ error: 'Aucun bundle OTA pour ce canal.' });
+  }
+
+  const host = req.get('host');
+  const bundlePath = `/mobile-bundles/${encodeURIComponent(meta.filename)}`;
+  const url = host ? `${req.protocol}://${host}${bundlePath}` : bundlePath;
+
+  return res.json({
+    url,
+    version: meta.version,
+    checksum: meta.checksum,
+    channel: meta.channel || 'production',
+    sizeBytes: meta.sizeBytes,
+    updatedAt: meta.updatedAt,
+  });
+});
+
+function serveMobileBundleFile(req: express.Request, res: express.Response) {
+  const rawName = String(req.params.filename || '').trim();
+  if (!/^[a-zA-Z0-9._-]+\.zip$/.test(rawName)) {
+    return res.status(400).json({ error: 'Nom de bundle invalide.' });
+  }
+
+  const resolved = path.resolve(MOBILE_BUNDLES_DIR, rawName);
+  if (!resolved.startsWith(MOBILE_BUNDLES_DIR + path.sep) || !fs.existsSync(resolved)) {
+    return res.status(404).json({ error: 'Bundle OTA introuvable.' });
+  }
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.sendFile(resolved);
+}
+
+app.get('/mobile-bundles/:filename', serveMobileBundleFile);
+app.get('/api/mobile/bundles/:filename', serveMobileBundleFile);
+
+app.post(
+  '/api/admin/upload-bundle',
+  requireAdmin,
+  express.raw({ type: 'multipart/form-data', limit: '55mb' }),
+  (req, res) => {
+    const contentType = String(req.headers['content-type'] || '');
+    if (!contentType.toLowerCase().includes('multipart/form-data')) {
+      return res.status(400).json({ error: 'Requête multipart/form-data attendue.' });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: 'Corps de requête multipart manquant.' });
+    }
+
+    const parts = parseMultipartFormData(req.body, contentType);
+    const filePart =
+      parts.find(p => p.name === 'bundle' && p.content.length > 0) ||
+      parts.find(p => p.filename && p.content.length > 0);
+
+    if (!filePart) {
+      return res.status(400).json({ error: 'Fichier ZIP (champ "bundle") manquant.' });
+    }
+    if (filePart.content.length > MAX_MOBILE_BUNDLE_BYTES) {
+      return res.status(413).json({ error: 'Archive ZIP trop volumineuse (max 50 Mo).' });
+    }
+    if (!isZipBuffer(filePart.content)) {
+      return res.status(400).json({ error: 'Le fichier envoyé n’est pas une archive ZIP valide.' });
+    }
+
+    const versionRaw = parts.find(p => p.name === 'version')?.content.toString('utf8').trim() || '';
+    const version = versionRaw || `1.0.${Math.floor(Date.now() / 1000)}`;
+    if (!/^[a-zA-Z0-9._-]{1,40}$/.test(version)) {
+      return res.status(400).json({ error: 'Format de version invalide (caractères autorisés: A-Z a-z 0-9 . _ -).' });
+    }
+
+    const channelRaw = parts.find(p => p.name === 'channel')?.content.toString('utf8').trim() || 'production';
+    if (!/^[a-zA-Z0-9._-]{1,32}$/.test(channelRaw)) {
+      return res.status(400).json({ error: 'Nom de canal invalide.' });
+    }
+
+    const computedChecksum = crypto.createHash('sha256').update(filePart.content).digest('hex');
+    const providedChecksum = parts.find(p => p.name === 'checksum')?.content.toString('utf8').trim().toLowerCase() || '';
+    if (providedChecksum) {
+      if (!/^[a-f0-9]{64}$/.test(providedChecksum) || providedChecksum !== computedChecksum) {
+        return res.status(400).json({ error: 'Somme de contrôle SHA-256 invalide ou incohérente.' });
+      }
+    }
+
+    const filename = `kaderbot-mobile-${version}.zip`;
+    const destPath = path.resolve(MOBILE_BUNDLES_DIR, filename);
+    if (!destPath.startsWith(MOBILE_BUNDLES_DIR + path.sep)) {
+      return res.status(400).json({ error: 'Chemin de destination invalide.' });
+    }
+
+    fs.mkdirSync(MOBILE_BUNDLES_DIR, { recursive: true });
+    fs.writeFileSync(destPath, filePart.content);
+    pruneOldMobileBundles(filename);
+
+    const meta: MobileBundleMeta = {
+      version,
+      channel: channelRaw,
+      filename,
+      checksum: computedChecksum,
+      sizeBytes: filePart.content.length,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(MOBILE_BUNDLE_META_FILE, JSON.stringify(meta, null, 2), 'utf-8');
+
+    const host = req.get('host');
+    const bundlePath = `/mobile-bundles/${encodeURIComponent(filename)}`;
+    const url = host ? `${req.protocol}://${host}${bundlePath}` : bundlePath;
+
+    return res.json({
+      ok: true,
+      url,
+      version: meta.version,
+      channel: meta.channel,
+      checksum: meta.checksum,
+      sizeBytes: meta.sizeBytes,
+      updatedAt: meta.updatedAt,
+    });
+  }
+);
 
 // === 5. SERVEUR DEV VITE / PRODUCTION ===
 async function startServer() {

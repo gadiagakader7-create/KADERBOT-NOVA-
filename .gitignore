@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+kaderbot-mobile-latest.zip
+.ota-version
+data/mobile-bundle.json
+data/mobile-bundles/
+android/app/build/
