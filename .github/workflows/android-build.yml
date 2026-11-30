@@ -40,6 +40,32 @@ jobs:
             npx cap add android
           fi
 
+      - name: Generate Android icons from assets
+        if: hashFiles('assets/icon.png') != ''
+        run: |
+          npx --yes @capacitor/assets generate --android \
+            --iconBackgroundColor '#090B10' \
+            --iconBackgroundColorDark '#090B10' \
+            --splashBackgroundColor '#050508' \
+            --splashBackgroundColorDark '#050508'
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml \
+                android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
+          cat <<'EOF' > android/app/src/main/res/values/ic_launcher_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#090B10</color>
+          </resources>
+          EOF
+          cat <<'EOF' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
+             android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
       - name: Sync Capacitor Android
         run: npx cap sync android
 
