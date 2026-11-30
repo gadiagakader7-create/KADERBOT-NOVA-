@@ -8,7 +8,7 @@ set -euo pipefail
 #   ADMIN_AUTH_KEYWORD="mon-mot-cle" \
 #   bash scripts/prepare-ota-bundle.sh
 
-RENDER_URL="${RENDER_URL:-${VITE_API_BASE_URL:-}}"
+RENDER_URL="${RENDER_URL:-${VITE_API_BASE_URL:-https://kaderbot-nova.onrender.com}}"
 RENDER_URL="${RENDER_URL%/}"
 ADMIN_TOKEN="${ADMIN_TOKEN:-}"
 ADMIN_AUTH_KEYWORD="${ADMIN_AUTH_KEYWORD:-}"

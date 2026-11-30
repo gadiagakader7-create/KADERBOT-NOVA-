@@ -10,17 +10,26 @@ import {
   Upload,
   AlertCircle,
   CheckCircle2,
+  Plus,
 } from 'lucide-react';
 import { LibraryDoc } from '../types/kaderbot';
 import {
   listDocs,
   getTotalSize,
+  addDoc,
+  extractFileForLibrary,
   renameDoc,
   deleteDoc,
   exportLibrary,
   importLibrary,
   MAX_LIBRARY_BYTES,
 } from '../services/libraryService';
+import {
+  DOCUMENT_EXTENSIONS,
+  isNativeFilePickerAvailable,
+  LIBRARY_BACKUP_EXTENSIONS,
+} from '../services/filePickerService';
+import { DeviceFileBrowserModal } from './DeviceFileBrowserModal';
 
 interface LibraryTabProps {
   activeDocIds: string[];
@@ -63,7 +72,10 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [browserMode, setBrowserMode] = useState<'document' | 'backup' | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const addDocInputRef = useRef<HTMLInputElement>(null);
+  const isNative = isNativeFilePickerAvailable();
 
   const loadLibrary = useCallback(async () => {
     setIsLoading(true);
@@ -137,11 +149,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     }
   };
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const processImportedBackupFile = async (file: File) => {
     setErrorMsg(null);
     setStatusMsg(null);
     try {
@@ -154,6 +162,38 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     } catch (err: any) {
       setErrorMsg(err?.message || "Erreur lors de l'import.");
     }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processImportedBackupFile(file);
+  };
+
+  const processAddedDocFile = async (file: File) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const extracted = await extractFileForLibrary(file);
+      await addDoc({
+        name: extracted.name,
+        type: extracted.type,
+        size: extracted.size,
+        text: extracted.text,
+      });
+      await loadLibrary();
+      setStatusMsg(`Document « ${extracted.name} » ajouté à la bibliothèque.`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erreur lors de l'ajout du document.");
+    }
+  };
+
+  const handleAddDocInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processAddedDocFile(file);
   };
 
   const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
@@ -187,12 +227,33 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
         <div className="flex items-center gap-2 flex-wrap">
           <input
+            ref={addDocInputRef}
+            type="file"
+            accept={isNative ? '*/*' : '.txt,.md,.markdown,.pdf,.docx'}
+            onChange={handleAddDocInput}
+            className="hidden"
+          />
+          <input
             ref={importInputRef}
             type="file"
-            accept=".json,application/json"
+            accept={isNative ? '*/*' : '.json,application/json'}
             onChange={handleImportFile}
             className="hidden"
           />
+          <button
+            type="button"
+            onClick={() => {
+              if (isNative) {
+                setBrowserMode('document');
+              } else {
+                addDocInputRef.current?.click();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Ajouter un document</span>
+          </button>
           <button
             type="button"
             onClick={handleExport}
@@ -204,7 +265,13 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => importInputRef.current?.click()}
+            onClick={() => {
+              if (isNative) {
+                setBrowserMode('backup');
+              } else {
+                importInputRef.current?.click();
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#121622] hover:bg-[#161c2c] border border-gray-800 hover:border-emerald-500/40 text-xs font-semibold text-gray-200 transition"
           >
             <Upload className="w-3.5 h-3.5 text-cyan-400" />
@@ -391,6 +458,29 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       <p className="text-center text-[11px] text-gray-500 pt-2 pb-4">
         Les fichiers restent sur cet appareil et ce navigateur.
       </p>
+
+      <DeviceFileBrowserModal
+        isOpen={browserMode !== null}
+        title={
+          browserMode === 'backup'
+            ? 'Importer une sauvegarde (.json)'
+            : 'Ajouter un document Android'
+        }
+        allowedExtensions={browserMode === 'backup' ? LIBRARY_BACKUP_EXTENSIONS : DOCUMENT_EXTENSIONS}
+        onClose={() => setBrowserMode(null)}
+        onSelectFile={file =>
+          browserMode === 'backup'
+            ? processImportedBackupFile(file)
+            : processAddedDocFile(file)
+        }
+        onFallbackSystemPicker={() => {
+          if (browserMode === 'backup') {
+            importInputRef.current?.click();
+          } else {
+            addDocInputRef.current?.click();
+          }
+        }}
+      />
     </div>
   );
 };

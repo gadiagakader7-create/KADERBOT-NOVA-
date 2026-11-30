@@ -34,6 +34,14 @@
   }
 }
 
+/* Gestion des zones sûres (encoche / barre de statut / barre de navigation Android) */
+.safe-area-app {
+  padding-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  padding-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  padding-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+}
+
 /* Barre de défilement complètement invisible tout en préservant le défilement fluide */
 * {
   scrollbar-width: none;

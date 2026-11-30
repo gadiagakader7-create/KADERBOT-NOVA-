@@ -1702,7 +1702,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
       </div>
 
       {/* Input Form Bar : capsule flottante avec ombres douces */}
-      <div className="shrink-0 flex-shrink-0 px-3.5 sm:px-6 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 bg-transparent z-20">
+      <div className="shrink-0 flex-shrink-0 px-3.5 sm:px-6 pb-3.5 sm:pb-6 pt-1 bg-transparent z-20">
         <form onSubmit={handleFormSubmit} className="max-w-4xl mx-auto">
           <div className="flex items-end gap-2 rounded-2xl bg-[#121622]/90 backdrop-blur-md border border-gray-800/90 hover:border-gray-700/80 focus-within:border-emerald-500/50 p-2 shadow-2xl shadow-black/60 transition-all">
             {onOpenAttach && (

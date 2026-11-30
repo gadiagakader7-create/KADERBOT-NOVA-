@@ -12,6 +12,11 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   plugins: {
+    SystemBars: {
+      insetsHandling: 'css',
+      initialViewportFitValueHint: 'cover',
+      style: 'DARK',
+    },
     CapacitorUpdater: {
       // Mises à jour gérées manuellement par src/services/otaService.ts :
       // téléchargement silencieux en arrière-plan + activation au redémarrage (jamais en pleine discussion).
