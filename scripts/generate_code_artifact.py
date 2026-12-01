@@ -18,8 +18,11 @@ files_to_include = [
     ('tsconfig.json', 'json', 'Configuration TypeScript'),
     ('vite.config.ts', 'typescript', 'Configuration du bundler Vite, aliases et shims'),
     ('capacitor.config.ts', 'typescript', 'Configuration Capacitor Android et plugin OTA self-hosted (@capgo/capacitor-updater)'),
-    ('android/app/src/main/AndroidManifest.xml', 'xml', 'Manifeste Android avec permissions de stockage externe pour Capacitor Filesystem'),
-    ('.github/workflows/android-build.yml', 'yaml', 'Workflow GitHub Actions de compilation automatique de l\'APK Android Debug'),
+    ('android/app/src/main/AndroidManifest.xml', 'xml', 'Manifeste Android avec permissions de stockage externe pour Capacitor Filesystem et icône @mipmap/ic_launcher'),
+    ('android/app/src/main/res/values/ic_launcher_background.xml', 'xml', 'Couleur de fond sombre (#090B10) de l\'icône adaptative Android'),
+    ('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml', 'xml', 'Définition de l\'icône adaptative Android (fond #090B10 + foreground cerveau vert)'),
+    ('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml', 'xml', 'Définition de l\'icône adaptative ronde Android'),
+    ('.github/workflows/android-build.yml', 'yaml', 'Workflow GitHub Actions de compilation automatique de l\'APK Android Debug et génération d\'icônes'),
     ('index.html', 'html', 'Point d\'entrée HTML et métadonnées PWA/SEO'),
     ('server.ts', 'typescript', 'Orchestrateur Express serveur, initialisation, routes OTA mobiles et démarrage'),
     ('scripts/prepare-ota-bundle.sh', 'bash', 'Script Termux/Linux de build, archivage ZIP, SHA-256 et upload OTA vers Render'),
@@ -80,6 +83,7 @@ Ce document rassemble l'intégralité du code source à jour de l'application **
 - **Interface Public & Admin épurée** : écran d'authentification `AdminAuthScreen`, en-tête et saisie capsule flottants, tiroir gauche (Historique, Bibliothèque, Atelier Texte), tiroir droit *« Espace admin »* avec bouton *« Verrouiller »* et *« Identité »*, rendu `CodeCanvas` inline.
 - **Bibliothèque locale & Documents** : extraction TXT/MD/PDF/DOCX sans stockage serveur, persistance IndexedDB (`kaderbot_library`, 200 Mo max), activation jusqu'à 3 documents par fil de discussion.
 - **Mémoire personnelle persistante** : sauvegarde locale IndexedDB (`kaderbot_personal`) des notes et faits capturés (`create_note` / `memo_store`), injection `[CONTEXTE PERSONNEL]` entre discussions et commandes locales (`mes notes`, `oublie la note N`).
+- **Android Capacitor, OTA & Icônes** : configuration `capacitor.config.ts`, OTA self-hosted (`@capgo/capacitor-updater`, `otaService.ts`, routes `/api/mobile/update` et `/api/admin/upload-bundle`, `prepare-ota-bundle.sh`), Safe Area (`viewport-fit=cover`, `SystemBars`), navigateur de fichiers locaux (`@capacitor/filesystem`, `DeviceFileBrowserModal.tsx`), workflow GitHub Actions `.github/workflows/android-build.yml` et icônes Android cerveau vert sur `#090B10`.
 
 ---
 

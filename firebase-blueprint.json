@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "UserFeedback": {
+      "title": "UserFeedback",
+      "description": "Retour utilisateur (pouce levé/baissé et commentaire optionnel) sur une réponse de XHYBRIS Nova.",
+      "type": "object",
+      "properties": {
+        "rating": {
+          "type": "string",
+          "enum": ["up", "down"],
+          "description": "Note attribuée par l'utilisateur : up ou down."
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Commentaire optionnel de l'utilisateur expliquant son retour."
+        },
+        "userPrompt": {
+          "type": "string",
+          "maxLength": 800,
+          "description": "Extrait de la question utilisateur précédant la réponse évaluée."
+        },
+        "assistantResponse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2500,
+          "description": "Extrait de la réponse de XHYBRIS Nova évaluée."
+        },
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$",
+          "description": "Identifiant unique du message côté client."
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["web", "android"],
+          "description": "Plateforme d'origine du retour utilisateur."
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Source ou modèle IA ayant généré la réponse."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed", "resolved"],
+          "description": "Statut de traitement administrateur."
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Note interne de suivi ajoutée par l'administrateur."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur lors de la soumission du feedback."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur lors de la dernière mise à jour par l'administrateur."
+        }
+      },
+      "required": [
+        "rating",
+        "userPrompt",
+        "assistantResponse",
+        "messageId",
+        "platform",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/feedbacks/{feedbackId}": {
+      "schema": { "$ref": "#/entities/UserFeedback" },
+      "description": "Collection des retours utilisateurs (création publique validée sans lecture publique ; lecture, suivi et suppression réservés à l'administrateur)."
+    }
+  }
+}

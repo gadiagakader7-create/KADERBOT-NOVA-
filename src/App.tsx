@@ -10,6 +10,7 @@ import {
   Terminal,
   Lock,
   Fingerprint,
+  MessageSquare,
 } from 'lucide-react';
 
 import {
@@ -61,6 +62,7 @@ import { SessionsTab } from './components/SessionsTab';
 import { CodeWorkspaceTab } from './components/CodeWorkspaceTab';
 import { LibraryTab } from './components/LibraryTab';
 import { IdentityTab } from './components/IdentityTab';
+import { FeedbacksTab } from './components/FeedbacksTab';
 import { AttachSheet } from './components/AttachSheet';
 import { ActionMenuModal } from './components/ActionMenuModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -87,7 +89,7 @@ export default function App() {
   // Le paramètre ?admin=true ne suffit pas : le serveur doit valider ADMIN_TOKEN.
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'graph' | 'rules' | 'tools' | 'sessions' | 'workspace' | 'library' | 'identity'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'graph' | 'rules' | 'tools' | 'sessions' | 'workspace' | 'library' | 'identity' | 'feedbacks'>('chat');
 
   // Configuration générale d'XHYBRIS Nova
   const NOVA_DEFAULT_SYSTEM_PROMPT =
@@ -235,7 +237,7 @@ export default function App() {
 
   // En mode public, restreindre les onglets aux vues autorisées ('chat', 'tools', 'library')
   useEffect(() => {
-    if (!isAdmin && (activeTab === 'graph' || activeTab === 'rules' || activeTab === 'sessions' || activeTab === 'workspace' || activeTab === 'identity')) {
+    if (!isAdmin && (activeTab === 'graph' || activeTab === 'rules' || activeTab === 'sessions' || activeTab === 'workspace' || activeTab === 'identity' || activeTab === 'feedbacks')) {
       setActiveTab('chat');
     }
   }, [isAdmin, activeTab]);
@@ -1658,6 +1660,15 @@ export default function App() {
           },
         },
         {
+          id: 'feedbacks',
+          label: 'Feedbacks',
+          icon: <MessageSquare className="w-4 h-4" />,
+          onClick: () => {
+            setIsAdminDrawerOpen(false);
+            setActiveTab('feedbacks');
+          },
+        },
+        {
           id: 'settings',
           label: 'Paramètres',
           icon: <Settings className="w-4 h-4" />,
@@ -1848,6 +1859,10 @@ export default function App() {
 
         {activeTab === 'identity' && isAdmin && (
           <IdentityTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
+        )}
+
+        {activeTab === 'feedbacks' && isAdmin && (
+          <FeedbacksTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
         )}
       </main>
 

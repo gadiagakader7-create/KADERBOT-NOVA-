@@ -68,6 +68,7 @@ const MOBILE_PUBLIC_EXACT_PATHS = new Set([
   '/api/health',
   '/health',
   '/api/mobile/update',
+  '/api/feedback',
 ]);
 
 app.use((req, res, next) => {
@@ -102,6 +103,7 @@ const PENDING_ACTION_TTL_MS = 5 * 60 * 1000;
 
 const pendingAgentActions = new Map<string, PendingAgentAction>();
 const checkAgentRateLimit = createAgentRateLimiter(60 * 1000, 10);
+const checkFeedbackRateLimit = createAgentRateLimiter(60 * 1000, 12);
 const adminSecurity = createAdminSecurity({
   getAdminToken: () => process.env.ADMIN_TOKEN?.trim() || '',
   getAdminKeyword: () => process.env.ADMIN_AUTH_KEYWORD || '',
@@ -216,6 +218,88 @@ if (workspaceReload.corrupted) {
 // Route publique légère pour UptimeRobot (sans token, sans exposition admin)
 app.get('/health', (_req, res) => {
   return res.json({ ok: true });
+});
+
+// === 4c-bis. RELAIS TELEGRAM DES FEEDBACKS UTILISATEURS ===
+app.post('/api/feedback', async (req, res) => {
+  if (!checkFeedbackRateLimit(req)) {
+    return res.status(429).json({ error: 'Trop de retours envoyés, réessayez dans une minute.' });
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const rating = body.rating === 'up' || body.rating === 'down' ? body.rating : null;
+  if (!rating) {
+    return res.status(400).json({ error: 'Note invalide (up ou down requis).' });
+  }
+
+  const sanitizeText = (val: unknown, maxLen: number) =>
+    typeof val === 'string'
+      ? val.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, maxLen)
+      : '';
+
+  const comment = sanitizeText(body.comment, 1000);
+  const userPrompt = sanitizeText(body.userPrompt, 500);
+  const assistantResponse = sanitizeText(body.assistantResponse, 800);
+  const platform = body.platform === 'android' ? 'Android APK' : 'Web';
+  const model = sanitizeText(body.model, 100);
+
+  if (!TELEGRAM_BOT_TOKEN || TELEGRAM_ALLOWED_CHAT_IDS.size === 0) {
+    return res.json({ ok: true, telegramSent: false });
+  }
+
+  const headerLine =
+    rating === 'up'
+      ? '👍 NOUVEAU FEEDBACK POSITIF — XHYBRIS Nova'
+      : '👎 RETOUR À AMÉLIORER — XHYBRIS Nova';
+
+  const parts = [
+    headerLine,
+    `📱 Plateforme : ${platform}${model ? ` • Modèle : ${model}` : ''}`,
+  ];
+  if (comment) {
+    parts.push(`💬 Commentaire : ${comment}`);
+  }
+  if (userPrompt) {
+    parts.push(`❓ Question : ${userPrompt}`);
+  }
+  if (assistantResponse) {
+    parts.push(`🤖 Réponse : ${assistantResponse}`);
+  }
+
+  const messageText = parts.join('\n\n').slice(0, 3900);
+  let sentCount = 0;
+
+  for (const chatId of TELEGRAM_ALLOWED_CHAT_IDS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      const tgRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: messageText,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const tgJson: any = await tgRes.json().catch(() => null);
+      if (tgRes.ok && tgJson?.ok) {
+        sentCount += 1;
+      }
+    } catch {
+      // Échec silencieux pour ne jamais bloquer le retour utilisateur
+    }
+  }
+
+  return res.json({ ok: true, telegramSent: sentCount > 0 });
+});
+
+app.get('/api/admin/feedback-status', requireAdmin, (_req, res) => {
+  return res.json({
+    configured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_ALLOWED_CHAT_IDS.size > 0),
+    chatCount: TELEGRAM_ALLOWED_CHAT_IDS.size,
+  });
 });
 
 // === 4d. MISES À JOUR OTA MOBILE (CAPACITOR SELF-HOSTED) ===

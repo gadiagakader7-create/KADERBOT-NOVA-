@@ -628,6 +628,18 @@ export const apiService = {
     return data;
   },
 
+  async getAdminFeedbackStatus(): Promise<{ configured: boolean; chatCount: number }> {
+    const res = await adminFetch('/api/admin/feedback-status');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de vérifier le relais Telegram (${res.status}).`);
+    }
+    return {
+      configured: Boolean(data?.configured),
+      chatCount: typeof data?.chatCount === 'number' ? data.chatCount : 0,
+    };
+  },
+
   async extractFileText(file: File): Promise<{
     name: string;
     type: string;

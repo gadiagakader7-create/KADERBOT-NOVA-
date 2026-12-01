@@ -1,4 +1,4 @@
-import { n as AppUpdateAvailability, r as WebPlugin } from "./index-R3q3klG_.js";
+import { n as AppUpdateAvailability, r as WebPlugin } from "./index-BFHzRd64.js";
 // node_modules/@capgo/capacitor-updater/dist/esm/web.js
 var BUNDLE_BUILTIN = {
 	status: "success",

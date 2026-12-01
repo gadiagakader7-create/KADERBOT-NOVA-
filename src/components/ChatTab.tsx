@@ -49,6 +49,12 @@ import {
 } from 'lucide-react';
 import { ChatMessage, ChatThread, PendingAgentAction, ToolExecutionTrace } from '../types/kaderbot';
 import { CodeCanvas } from './CodeCanvas';
+import {
+  FeedbackRating,
+  loadLocalFeedbackVotes,
+  saveLocalFeedbackVote,
+  submitUserFeedback,
+} from '../services/feedbackService';
 
 const markdownComponents = {
   p: ({ children }: any) => (
@@ -888,10 +894,67 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [feedbackVotes, setFeedbackVotes] = useState<Record<string, FeedbackRating>>(() =>
+    loadLocalFeedbackVotes()
+  );
+  const [feedbackBannerId, setFeedbackBannerId] = useState<string | null>(null);
+  const [pendingDownvoteId, setPendingDownvoteId] = useState<string | null>(null);
+  const [downvoteComment, setDownvoteComment] = useState('');
+  const [submittingFeedbackId, setSubmittingFeedbackId] = useState<string | null>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const findPrecedingUserPrompt = (assistantIndex: number): string => {
+    for (let i = assistantIndex - 1; i >= 0; i -= 1) {
+      if (messages[i]?.author === 'Toi' && messages[i]?.text) {
+        return messages[i].text;
+      }
+    }
+    return '';
+  };
+
+  const handleSendFeedback = async (
+    msg: ChatMessage,
+    msgIdx: number,
+    rating: FeedbackRating,
+    comment?: string
+  ) => {
+    if (feedbackVotes[msg.id] || submittingFeedbackId === msg.id) return;
+
+    setSubmittingFeedbackId(msg.id);
+    if (isAdmin && msg.meta?.sujet) {
+      onAdjustWeight(msg.meta.sujet, rating === 'up' ? 0.1 : -0.15);
+    }
+
+    const userPrompt = findPrecedingUserPrompt(msgIdx);
+    const modelLabel = msg.meta?.model || msg.meta?.source || '';
+
+    setFeedbackVotes(prev => ({ ...prev, [msg.id]: rating }));
+    saveLocalFeedbackVote(msg.id, rating);
+    setPendingDownvoteId(null);
+    setDownvoteComment('');
+    setFeedbackBannerId(msg.id);
+    setTimeout(() => {
+      setFeedbackBannerId(prev => (prev === msg.id ? null : prev));
+    }, 2600);
+
+    try {
+      await submitUserFeedback({
+        rating,
+        comment,
+        userPrompt,
+        assistantResponse: msg.text || '',
+        messageId: msg.id,
+        model: modelLabel,
+      });
+    } catch {
+      // Sauvegarde locale déjà effectuée pour l'UI
+    } finally {
+      setSubmittingFeedbackId(prev => (prev === msg.id ? null : prev));
+    }
+  };
 
   // Sync prefilledText when passed from Action menu or chips
   useEffect(() => {
@@ -1449,7 +1512,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
           <>
           {/* Message bubbles */}
           <div className="space-y-4 sm:space-y-6">
-          {messages.map(msg => {
+          {messages.map((msg, idx) => {
             const isUser = msg.author === 'Toi';
             return (
               <div
@@ -1585,7 +1648,13 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                     )}
 
                     {/* Barre d’outils discrète sous la réponse : audio, copie, feedback et régénération. */}
-                    <div className={`mt-2 flex items-center gap-1 text-gray-500 opacity-60 hover:opacity-100 transition-opacity ${isAdmin ? 'hidden' : ''}`}>
+                    <div
+                      className={`mt-2 flex items-center gap-1 text-gray-500 transition-opacity ${
+                        feedbackVotes[msg.id] || pendingDownvoteId === msg.id
+                          ? 'opacity-100'
+                          : 'opacity-65 hover:opacity-100'
+                      } ${isAdmin ? 'hidden' : ''}`}
+                    >
                       <button
                         onClick={() => handleCopy(msg.id, msg.text || '')}
                         className="p-1.5 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
@@ -1605,15 +1674,35 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                         <Volume2 className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => msg.meta?.sujet && onAdjustWeight(msg.meta.sujet, 0.1)}
-                        className="p-1.5 rounded-lg hover:bg-emerald-950/60 text-gray-400 hover:text-emerald-300 transition"
+                        type="button"
+                        disabled={Boolean(feedbackVotes[msg.id]) || submittingFeedbackId === msg.id}
+                        onClick={() => void handleSendFeedback(msg, idx, 'up')}
+                        className={`p-1.5 rounded-lg transition ${
+                          feedbackVotes[msg.id] === 'up'
+                            ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-500/40'
+                            : 'hover:bg-emerald-950/60 text-gray-400 hover:text-emerald-300 disabled:opacity-35'
+                        }`}
                         title="Réponse utile"
                       >
                         <ThumbsUp className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => msg.meta?.sujet && onAdjustWeight(msg.meta.sujet, -0.15)}
-                        className="p-1.5 rounded-lg hover:bg-rose-950/60 text-gray-400 hover:text-rose-300 transition"
+                        type="button"
+                        disabled={Boolean(feedbackVotes[msg.id]) || submittingFeedbackId === msg.id}
+                        onClick={() => {
+                          if (pendingDownvoteId === msg.id) {
+                            setPendingDownvoteId(null);
+                            setDownvoteComment('');
+                          } else {
+                            setPendingDownvoteId(msg.id);
+                            setDownvoteComment('');
+                          }
+                        }}
+                        className={`p-1.5 rounded-lg transition ${
+                          feedbackVotes[msg.id] === 'down' || pendingDownvoteId === msg.id
+                            ? 'bg-rose-950/80 text-rose-400 border border-rose-500/40'
+                            : 'hover:bg-rose-950/60 text-gray-400 hover:text-rose-300 disabled:opacity-35'
+                        }`}
                         title="Réponse à améliorer"
                       >
                         <ThumbsDown className="w-3.5 h-3.5" />
@@ -1628,9 +1717,14 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                           <RefreshCw className="w-3.5 h-3.5" />
                         </button>
                       )}
+                      {feedbackBannerId === msg.id && (
+                        <span className="ml-1.5 text-[11px] text-emerald-400 font-medium animate-in fade-in duration-150">
+                          Merci pour ton retour !
+                        </span>
+                      )}
                     </div>
                     {isAdmin && (
-                      <div className="mt-2 flex items-center gap-2 text-gray-500 opacity-60 hover:opacity-100 transition-opacity">
+                      <div className="mt-2 flex items-center gap-2 text-gray-500 opacity-75 hover:opacity-100 transition-opacity flex-wrap">
                         <button
                           onClick={() => handleCopy(msg.id, msg.text || '')}
                           className="px-2 py-1 rounded bg-gray-900/80 hover:bg-gray-800 border border-gray-800 text-gray-400 hover:text-white text-[11px] flex items-center gap-1.5 transition"
@@ -1646,6 +1740,107 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                           <Volume2 className="w-3 h-3" />
                           <span>Écouter</span>
                         </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(feedbackVotes[msg.id]) || submittingFeedbackId === msg.id}
+                          onClick={() => void handleSendFeedback(msg, idx, 'up')}
+                          className={`p-1.5 rounded border transition ${
+                            feedbackVotes[msg.id] === 'up'
+                              ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-400'
+                              : 'bg-gray-900/80 hover:bg-emerald-950/60 border-gray-800 text-gray-400 hover:text-emerald-300 disabled:opacity-35'
+                          }`}
+                          title="Enregistrer un feedback positif"
+                        >
+                          <ThumbsUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(feedbackVotes[msg.id]) || submittingFeedbackId === msg.id}
+                          onClick={() => {
+                            if (pendingDownvoteId === msg.id) {
+                              setPendingDownvoteId(null);
+                              setDownvoteComment('');
+                            } else {
+                              setPendingDownvoteId(msg.id);
+                              setDownvoteComment('');
+                            }
+                          }}
+                          className={`p-1.5 rounded border transition ${
+                            feedbackVotes[msg.id] === 'down' || pendingDownvoteId === msg.id
+                              ? 'bg-rose-950/80 border-rose-500/40 text-rose-400'
+                              : 'bg-gray-900/80 hover:bg-rose-950/60 border-gray-800 text-gray-400 hover:text-rose-300 disabled:opacity-35'
+                          }`}
+                          title="Enregistrer un feedback négatif"
+                        >
+                          <ThumbsDown className="w-3 h-3" />
+                        </button>
+                        {feedbackBannerId === msg.id && (
+                          <span className="text-[11px] text-emerald-400 font-medium">
+                            Retour enregistré !
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Panneau compact optionnel quand l'utilisateur clique sur 👎 */}
+                    {pendingDownvoteId === msg.id && !feedbackVotes[msg.id] && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-[#090B10] border border-rose-500/30 space-y-2 max-w-md animate-in fade-in duration-150">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-rose-300 font-medium">
+                            Qu&apos;est-ce qui pourrait être amélioré ?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingDownvoteId(null);
+                              setDownvoteComment('');
+                            }}
+                            className="text-gray-500 hover:text-gray-300"
+                            title="Fermer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {['Inexact', 'Hors sujet', 'Trop long', 'Incomplet'].map(tag => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() =>
+                                setDownvoteComment(prev =>
+                                  prev ? `${prev}, ${tag}` : tag
+                                )
+                              }
+                              className="px-2 py-0.5 rounded-md bg-gray-900 hover:bg-gray-800 border border-gray-800 text-[10px] text-gray-300 transition"
+                            >
+                              {tag}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={downvoteComment}
+                            onChange={e => setDownvoteComment(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSendFeedback(msg, idx, 'down', downvoteComment);
+                              }
+                            }}
+                            placeholder="Préciser (optionnel)..."
+                            maxLength={500}
+                            className="flex-1 bg-[#050508] border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-rose-500/50"
+                          />
+                          <button
+                            type="button"
+                            disabled={submittingFeedbackId === msg.id}
+                            onClick={() => void handleSendFeedback(msg, idx, 'down', downvoteComment)}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-medium transition shrink-0"
+                          >
+                            Envoyer
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

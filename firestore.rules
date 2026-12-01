@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'gadiagakader8@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidFeedbackCreate(data) {
+      return data.keys().hasAll([
+          'rating',
+          'userPrompt',
+          'assistantResponse',
+          'messageId',
+          'platform',
+          'status',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'rating',
+          'comment',
+          'userPrompt',
+          'assistantResponse',
+          'messageId',
+          'platform',
+          'model',
+          'status',
+          'createdAt'
+        ]) &&
+        data.rating in ['up', 'down'] &&
+        (!('comment' in data) || (data.comment is string && data.comment.size() <= 1000)) &&
+        data.userPrompt is string &&
+        data.userPrompt.size() <= 800 &&
+        data.assistantResponse is string &&
+        data.assistantResponse.size() >= 1 &&
+        data.assistantResponse.size() <= 2500 &&
+        data.messageId is string &&
+        data.messageId.size() >= 1 &&
+        data.messageId.size() <= 128 &&
+        data.messageId.matches('^[a-zA-Z0-9_.\\-]+$') &&
+        data.platform in ['web', 'android'] &&
+        (!('model' in data) || (data.model is string && data.model.size() <= 120)) &&
+        data.status == 'new' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidFeedbackUpdate(data) {
+      return data.keys().hasAll([
+          'rating',
+          'userPrompt',
+          'assistantResponse',
+          'messageId',
+          'platform',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'rating',
+          'comment',
+          'userPrompt',
+          'assistantResponse',
+          'messageId',
+          'platform',
+          'model',
+          'status',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.rating in ['up', 'down'] &&
+        data.status in ['new', 'reviewed', 'resolved'] &&
+        (!('comment' in data) || (data.comment is string && data.comment.size() <= 1000)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 1000)) &&
+        data.userPrompt is string &&
+        data.userPrompt.size() <= 800 &&
+        data.assistantResponse is string &&
+        data.assistantResponse.size() >= 1 &&
+        data.assistantResponse.size() <= 2500 &&
+        data.messageId is string &&
+        data.messageId.size() >= 1 &&
+        data.messageId.size() <= 128 &&
+        data.messageId.matches('^[a-zA-Z0-9_.\\-]+$') &&
+        data.platform in ['web', 'android'] &&
+        (!('model' in data) || (data.model is string && data.model.size() <= 120)) &&
+        data.rating == existing().rating &&
+        data.userPrompt == existing().userPrompt &&
+        data.assistantResponse == existing().assistantResponse &&
+        data.messageId == existing().messageId &&
+        data.platform == existing().platform &&
+        data.createdAt == existing().createdAt &&
+        data.updatedAt == request.time;
+    }
+
+    match /feedbacks/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(feedbackId) && isValidFeedbackCreate(incoming());
+      allow update: if isValidId(feedbackId) &&
+        isAdmin() &&
+        isValidFeedbackUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(feedbackId) && isAdmin();
+    }
+  }
+}
