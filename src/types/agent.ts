@@ -31,6 +31,14 @@ export interface ToolExecutionTrace {
   durationMs?: number;
 }
 
+export type AgentProgressEvent =
+  | { type: 'phase'; phase: string; provider?: string; step?: number }
+  | { type: 'tool_start'; tool: string; step?: number }
+  | { type: 'tool_complete'; tool: string; status: 'success' | 'error'; step?: number }
+  | { type: 'final'; response: Record<string, unknown> }
+  | { type: 'error'; error: string }
+  | { type: 'complete' };
+
 export interface PendingAgentAction {
   id: string;
   tool: string;

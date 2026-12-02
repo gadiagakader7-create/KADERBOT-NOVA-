@@ -74,6 +74,7 @@ import {
   decideAgentAction,
   onAdminSessionInvalidated,
   sendAgentMessage,
+  sendAgentMessageStream,
 } from './services/apiService';
 import { getDoc } from './services/libraryService';
 import {
@@ -1476,7 +1477,18 @@ export default function App() {
               : 'Exécute un outil...'
           );
         }
-        const agentRes = await sendAgentMessage(promptToSend, historyFormatted, isAdmin);
+        let agentRes;
+        try {
+          agentRes = await sendAgentMessageStream(promptToSend, historyFormatted, isAdmin, event => {
+            if (hasActiveDocs) return;
+            if (event.type === 'phase') setThinkingStatus(event.phase);
+            else if (event.type === 'tool_start') setThinkingStatus(`Exécute ${event.tool}...`);
+            else if (event.type === 'tool_complete') setThinkingStatus(event.status === 'error' ? `Erreur dans ${event.tool}` : `${event.tool} terminé`);
+          });
+        } catch (streamErr) {
+          console.warn('[AGENT STREAM] Flux indisponible, fallback POST classique:', streamErr);
+          agentRes = await sendAgentMessage(promptToSend, historyFormatted, isAdmin);
+        }
         if (!agentRes.pendingAction) {
           await capturePersonalNotesFromTrace(agentRes.toolTrace);
         }

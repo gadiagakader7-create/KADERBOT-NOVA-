@@ -1,6 +1,6 @@
 import { runGeminiToolLoop, runToolLoopWithModel } from './reactLoop';
 import type { ReactLoopDeps } from './reactLoop';
-import type { AgentToolDefinition } from '../types/agent';
+import type { AgentProgressEvent, AgentToolDefinition } from '../types/agent';
 
 export interface ModelRouterDeps {
   groqApiKey?: string;
@@ -16,7 +16,8 @@ export async function runAgentLoop(
   history: Array<{ role: string; content: string }> = [],
   deps: ModelRouterDeps,
   systemPrompt?: string,
-  agentToolsOverride?: AgentToolDefinition[]
+  agentToolsOverride?: AgentToolDefinition[],
+  onProgress?: (event: AgentProgressEvent) => void
 ): Promise<{
   text?: string;
   provider: string;
@@ -30,8 +31,8 @@ export async function runAgentLoop(
   const groqApiKey = deps.groqApiKey?.trim();
   const openRouterApiKey = deps.openRouterApiKey?.trim();
   const effectiveLoopDeps: ReactLoopDeps = agentToolsOverride
-    ? { ...deps.reactLoopDeps, agentTools: agentToolsOverride }
-    : deps.reactLoopDeps;
+    ? { ...deps.reactLoopDeps, agentTools: agentToolsOverride, onProgress }
+    : { ...deps.reactLoopDeps, onProgress };
 
   // === MAILLON 1 : Groq openai/gpt-oss-120b (avec tools) ===
   if (groqApiKey) {

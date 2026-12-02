@@ -644,6 +644,51 @@ app.post('/api/agent', async (req, res) => {
   }
 });
 
+// Flux SSE des étapes réellement exécutées par la boucle ReAct.
+app.post('/api/agent/stream', async (req, res) => {
+  if (!checkAgentRateLimit(req)) {
+    return res.status(429).json({ error: 'Limite atteinte : maximum 10 requêtes agentiques par minute.' });
+  }
+  const { prompt, history = [], systemPrompt, isAdmin = false } = req.body || {};
+  if (!prompt || typeof prompt !== 'string') return res.status(400).json({ error: 'Prompt requis' });
+
+  let isAdminAuthenticated = false;
+  if (isAdmin === true) {
+    requireAdmin(req, res, () => { isAdminAuthenticated = true; });
+    if (!isAdminAuthenticated) return;
+  }
+
+  res.status(200).set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders?.();
+  const send = (event: unknown) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+  try {
+    const allowedTools = isAdminAuthenticated ? ADMIN_TOOLS : PUBLIC_TOOLS;
+    const effectiveSystemPrompt = getEffectiveAgentSystemPrompt(systemPrompt || agentSystemPrompt, isAdminAuthenticated);
+    send({ type: 'phase', phase: 'Démarre la boucle ReAct' });
+    const agentResult = await runAgentLoop(
+      prompt,
+      history,
+      modelRouterDeps,
+      effectiveSystemPrompt,
+      allowedTools,
+      (event: any) => send(event)
+    );
+    send({ type: 'final', response: { ...agentResult, routedTo: 'agent' } });
+    send({ type: 'complete' });
+  } catch (err: any) {
+    send({ type: 'error', error: err.message || 'Erreur interne de l’agent' });
+  } finally {
+    res.end();
+  }
+});
+
 // Décision explicite de l’utilisateur pour une action suspendue par la policy.
 app.post('/api/agent/action', async (req, res) => {
   const { actionId, decision } = req.body || {};

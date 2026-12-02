@@ -1,4 +1,4 @@
-import type { AgentToolDefinition, PendingAgentAction, ToolExecutionTrace, ToolPolicy } from '../types/agent';
+import type { AgentProgressEvent, AgentToolDefinition, PendingAgentAction, ToolExecutionTrace, ToolPolicy } from '../types/agent';
 import type { ToolImplementation } from './toolImplementations';
 
 export interface ReactLoopDeps {
@@ -10,6 +10,7 @@ export interface ReactLoopDeps {
   defaultSystemPrompt: string;
   maxAgentIterations: number;
   maxLoopDurationMs: number;
+  onProgress?: (event: AgentProgressEvent) => void;
 }
 
 export async function runToolLoopWithModel(
@@ -43,11 +44,15 @@ export async function runToolLoopWithModel(
   ];
 
   const toolTrace: Array<{ tool: string; args?: any; status?: 'success' | 'error'; errorMsg?: string; resultSnippet?: string }> = [];
+  const emit = (event: AgentProgressEvent) => {
+    try { deps.onProgress?.(event); } catch {}
+  };
   let lastText = '';
   const loopStartTime = Date.now();
   const MAX_LOOP_DURATION_MS = deps.maxLoopDurationMs; // 25s max pour éviter tout blocage réseau
 
   for (let i = 0; i < deps.maxAgentIterations; i++) {
+    emit({ type: 'phase', phase: i === 0 ? 'Analyse la demande' : 'Poursuit la boucle ReAct', step: i + 1 });
     // Si le temps limite est presque atteint, forcer la synthèse directe sans nouvel appel d'outil
     const elapsed = Date.now() - loopStartTime;
     if (elapsed > MAX_LOOP_DURATION_MS) {
@@ -104,6 +109,7 @@ export async function runToolLoopWithModel(
 
       for (const toolCall of assistantMsg.tool_calls) {
         const fnName = toolCall.function?.name;
+        emit({ type: 'tool_start', tool: fnName || 'outil inconnu', step: i + 1 });
         let parsedArgs: any = {};
         try {
           parsedArgs = JSON.parse(toolCall.function?.arguments || '{}');
@@ -207,6 +213,7 @@ export async function runToolLoopWithModel(
           errorMsg: isError ? errorDetail : undefined,
           resultSnippet: snippet,
         });
+        emit({ type: 'tool_complete', tool: fnName, status: isError ? 'error' : 'success', step: i + 1 });
 
         // Tronquer le résultat d'un outil pour l'injecter proprement dans la conversation
         const maxToolOutputLen = fnName === 'self_modify' ? 16000 : 5000;
@@ -228,6 +235,8 @@ export async function runToolLoopWithModel(
     // Réponse texte finale
     const content = assistantMsg.content?.trim() || '';
     if (content) {
+      emit({ type: 'phase', phase: 'Synthétise la réponse', step: i + 1 });
+      emit({ type: 'complete' });
       return {
         text: content,
         provider: providerLabel,
@@ -394,10 +403,14 @@ export async function runGeminiToolLoop(
   }));
 
   const toolTrace: Array<{ tool: string; args?: any; status?: 'success' | 'error'; errorMsg?: string; resultSnippet?: string }> = [];
+  const emit = (event: AgentProgressEvent) => {
+    try { deps.onProgress?.(event); } catch {}
+  };
   const loopStartTime = Date.now();
   const MAX_LOOP_DURATION_MS = deps.maxLoopDurationMs;
 
   for (let i = 0; i < deps.maxAgentIterations; i++) {
+    emit({ type: 'phase', phase: i === 0 ? 'Analyse la demande' : 'Poursuit la boucle ReAct', step: i + 1 });
     if (Date.now() - loopStartTime > MAX_LOOP_DURATION_MS) {
       break;
     }
@@ -450,6 +463,7 @@ export async function runGeminiToolLoop(
 
       for (const fcPart of functionCalls) {
         const fnName = fcPart.functionCall.name;
+        emit({ type: 'tool_start', tool: fnName, step: i + 1 });
         const parsedArgs: Record<string, any> =
           fcPart.functionCall.args && typeof fcPart.functionCall.args === 'object' ? fcPart.functionCall.args : {};
 
@@ -537,6 +551,7 @@ export async function runGeminiToolLoop(
           errorMsg: isError ? errorDetail : undefined,
           resultSnippet: snippet,
         });
+        emit({ type: 'tool_complete', tool: fnName, status: isError ? 'error' : 'success', step: i + 1 });
 
         const maxToolOutputLen = fnName === 'self_modify' ? 16000 : 5000;
         const safeContent = (typeof toolResultStr === 'string' ? toolResultStr : JSON.stringify(toolResultStr)).slice(0, maxToolOutputLen);
@@ -559,6 +574,8 @@ export async function runGeminiToolLoop(
       .trim();
 
     if (text) {
+      emit({ type: 'phase', phase: 'Synthétise la réponse', step: i + 1 });
+      emit({ type: 'complete' });
       return {
         text,
         provider: 'gemini-agent',

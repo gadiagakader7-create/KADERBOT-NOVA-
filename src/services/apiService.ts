@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { MemoryStore, RulesStore, LinksStore, SynonymsStore, ToolExecutionTrace, PendingAgentAction } from '../types/kaderbot';
+import type { AgentProgressEvent } from '../types/agent';
 import { getMobileApiBaseUrl } from './otaService';
 
 export function resolveApiUrl(path: string): string {
@@ -676,6 +677,45 @@ export interface AgentApiResponse {
   fallbackReason?: string;
   routedTo?: 'chat' | 'agent';
   pendingAction?: PendingAgentAction;
+}
+
+export async function sendAgentMessageStream(
+  prompt: string,
+  history: Array<{ role: string; content: string }> = [],
+  isAdmin = false,
+  onProgress?: (event: AgentProgressEvent) => void
+): Promise<AgentApiResponse> {
+  const res = isAdmin
+    ? await adminFetch('/api/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, history, isAdmin: true }) })
+    : await fetch(resolveApiUrl('/api/agent/stream'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, history, isAdmin: false }) });
+  if (!res.ok || !res.body) {
+    const err = await res.json().catch(() => ({ error: `Erreur HTTP ${res.status}` }));
+    throw new Error(err.error || `Erreur serveur (${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResponse: AgentApiResponse | undefined;
+  const consume = (chunk: string) => {
+    buffer += chunk;
+    const messages = buffer.split('\n\n');
+    buffer = messages.pop() || '';
+    for (const message of messages) {
+      const line = message.split('\n').find(item => item.startsWith('data:'));
+      if (!line) continue;
+      const event = JSON.parse(line.slice(5).trim()) as AgentProgressEvent;
+      if (event.type === 'final') finalResponse = event.response as unknown as AgentApiResponse;
+      else onProgress?.(event);
+    }
+  };
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    consume(decoder.decode(value, { stream: true }));
+  }
+  consume(decoder.decode());
+  if (!finalResponse) throw new Error('Flux agentique terminé sans réponse finale.');
+  return finalResponse;
 }
 
 export interface AgentActionDecisionResponse {
