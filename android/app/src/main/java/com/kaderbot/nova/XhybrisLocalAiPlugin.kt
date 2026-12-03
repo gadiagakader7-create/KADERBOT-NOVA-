@@ -2,9 +2,12 @@ package com.kaderbot.nova
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.result.ActivityResult
 import com.arm.aichat.AiChat
 import com.arm.aichat.InferenceEngine
 import com.getcapacitor.*
+import com.getcapacitor.annotation.ActivityCallback
+import com.getcapacitor.annotation.CapacitorPlugin
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.toList
 import java.io.File
