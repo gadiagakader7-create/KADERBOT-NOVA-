@@ -23,8 +23,5 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  },
-  "exclude": [
-    "android/llama.cpp/**"
-  ]
+  }
 }
