@@ -1,5 +1,7 @@
 import { listDocs } from './libraryService';
 import { listNotes } from './personalMemory';
+import MiniSearch from 'minisearch';
+import type { LibraryDoc } from '../types/kaderbot';
 import type {
   KnowledgeProvider,
   KnowledgeSearchOptions,
@@ -77,6 +79,34 @@ function availableHealth(id: string): ProviderHealth {
 export class LocalLibraryProvider implements KnowledgeProvider {
   readonly id = 'local-library';
   readonly mode = 'local' as const;
+  private index: MiniSearch<LibraryDoc> | null = null;
+  private indexSignature = '';
+
+  private async getIndex(docs: LibraryDoc[]): Promise<MiniSearch<LibraryDoc>> {
+    const signature = docs
+      .map(doc => `${doc.id}:${doc.addedAt}:${doc.size}:${doc.text.length}`)
+      .sort()
+      .join('|');
+
+    if (this.index && this.indexSignature === signature) {
+      return this.index;
+    }
+
+    const index = new MiniSearch<LibraryDoc>({
+      fields: ['name', 'text'],
+      storeFields: ['name', 'text', 'type', 'addedAt', 'size'],
+      processTerm: term => normalize(term),
+      searchOptions: {
+        prefix: true,
+        fuzzy: 0.2,
+        boost: { name: 3 },
+      },
+    });
+    index.addAll(docs);
+    this.index = index;
+    this.indexSignature = signature;
+    return index;
+  }
 
   async health(): Promise<ProviderHealth> {
     try {
@@ -96,26 +126,19 @@ export class LocalLibraryProvider implements KnowledgeProvider {
   async search(query: string, options: KnowledgeSearchOptions = {}): Promise<KnowledgeSnippet[]> {
     if (!query.trim()) return [];
     const docs = await listDocs();
+    const index = await this.getIndex(docs);
     const maxChars = options.maxSnippetChars ?? DEFAULT_SNIPPET_CHARS;
     const limit = options.limit ?? DEFAULT_LIMIT;
 
-    return docs
-      .map(doc => ({
-        doc,
-        score: scoreText(query, doc.name, doc.text),
-      }))
-      .filter(item => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map(({ doc, score }) => ({
-        id: doc.id,
-        title: doc.name,
-        text: makeSnippet(doc.text, query, maxChars),
+    return index.search(query, { prefix: true, fuzzy: 0.2 }).slice(0, limit).map(result => ({
+        id: String(result.id),
+        title: result.name,
+        text: makeSnippet(result.text, query, maxChars),
         source: 'local_library',
-        score,
+        score: result.score,
         metadata: {
-          type: doc.type,
-          addedAt: doc.addedAt,
+          type: result.type,
+          addedAt: result.addedAt,
         },
       }));
   }
