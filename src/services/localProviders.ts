@@ -1,7 +1,7 @@
 import { listDocs } from './libraryService';
 import { listNotes } from './personalMemory';
 import MiniSearch from 'minisearch';
-import type { LibraryDoc } from '../types/kaderbot';
+import type { LibraryDoc, PersonalNote } from '../types/kaderbot';
 import type {
   KnowledgeProvider,
   KnowledgeSearchOptions,
@@ -37,17 +37,6 @@ function queryTerms(query: string): string[] {
       .split(/\s+/)
       .filter(term => term.length >= 2)
   ));
-}
-
-function scoreText(query: string, title: string, text: string): number {
-  const terms = queryTerms(query);
-  if (terms.length === 0) return 0;
-
-  const normalizedTitle = normalize(title);
-  const normalizedText = normalize(text);
-  const titleMatches = terms.filter(term => normalizedTitle.includes(term)).length;
-  const textMatches = terms.filter(term => normalizedText.includes(term)).length;
-  return (titleMatches * 3 + textMatches) / (terms.length * 4);
 }
 
 function makeSnippet(text: string, query: string, maxChars: number): string {
@@ -131,22 +120,50 @@ export class LocalLibraryProvider implements KnowledgeProvider {
     const limit = options.limit ?? DEFAULT_LIMIT;
 
     return index.search(query, { prefix: true, fuzzy: 0.2 }).slice(0, limit).map(result => ({
-        id: String(result.id),
-        title: result.name,
-        text: makeSnippet(result.text, query, maxChars),
-        source: 'local_library',
-        score: result.score,
-        metadata: {
-          type: result.type,
-          addedAt: result.addedAt,
-        },
-      }));
+      id: String(result.id),
+      title: result.name,
+      text: makeSnippet(result.text, query, maxChars),
+      source: 'local_library',
+      score: result.score,
+      metadata: {
+        type: result.type,
+        addedAt: result.addedAt,
+      },
+    }));
   }
 }
 
 export class LocalMemoryProvider implements MemoryProvider {
   readonly id = 'local-memory';
   readonly mode = 'local' as const;
+  private index: MiniSearch<PersonalNote> | null = null;
+  private indexSignature = '';
+
+  private async getIndex(notes: PersonalNote[]): Promise<MiniSearch<PersonalNote>> {
+    const signature = notes
+      .map(note => `${note.id}:${note.createdAt}:${note.title.length}:${note.body.length}`)
+      .sort()
+      .join('|');
+
+    if (this.index && this.indexSignature === signature) {
+      return this.index;
+    }
+
+    const index = new MiniSearch<PersonalNote>({
+      fields: ['title', 'body'],
+      storeFields: ['title', 'body', 'source', 'createdAt'],
+      processTerm: term => normalize(term),
+      searchOptions: {
+        prefix: true,
+        fuzzy: 0.2,
+        boost: { title: 3 },
+      },
+    });
+    index.addAll(notes);
+    this.index = index;
+    this.indexSignature = signature;
+    return index;
+  }
 
   async health(): Promise<ProviderHealth> {
     try {
@@ -166,28 +183,21 @@ export class LocalMemoryProvider implements MemoryProvider {
   async search(query: string, options: MemorySearchOptions = {}): Promise<MemorySnippet[]> {
     if (!query.trim()) return [];
     const notes = await listNotes();
+    const index = await this.getIndex(notes);
     const maxChars = options.maxSnippetChars ?? DEFAULT_SNIPPET_CHARS;
     const limit = options.limit ?? DEFAULT_LIMIT;
 
-    return notes
-      .map(note => ({
-        note,
-        score: scoreText(query, note.title, note.body),
-      }))
-      .filter(item => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map(({ note, score }) => ({
-        id: note.id,
-        title: note.title,
-        text: makeSnippet(note.body, query, maxChars),
-        source: 'note',
-        score,
-        metadata: {
-          sourceType: note.source,
-          createdAt: note.createdAt,
-        },
-      }));
+    return index.search(query, { prefix: true, fuzzy: 0.2 }).slice(0, limit).map(result => ({
+      id: String(result.id),
+      title: result.title,
+      text: makeSnippet(result.body, query, maxChars),
+      source: 'note',
+      score: result.score,
+      metadata: {
+        sourceType: result.source,
+        createdAt: result.createdAt,
+      },
+    }));
   }
 }
 
