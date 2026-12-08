@@ -79,6 +79,13 @@ export interface LibraryDoc {
   size: number;
   addedAt: string;
   text: string;
+  source?: string;
+  sourceUrl?: string;
+  license?: string;
+  packId?: string;
+  packVersion?: string;
+  category?: string;
+  language?: string;
 }
 
 export interface PersonalNote {

@@ -6,7 +6,7 @@ const DB_VERSION = 1;
 const STORE_NAME = 'docs';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 Mo
-export const MAX_LIBRARY_BYTES = 200 * 1024 * 1024; // 200 Mo
+export const MAX_LIBRARY_BYTES = 300 * 1024 * 1024; // 300 Mo
 
 const ALLOWED_EXTENSIONS = new Set(['.txt', '.md', '.markdown', '.pdf', '.docx']);
 const LOCAL_TEXT_EXTENSIONS = new Set(['.txt', '.md', '.markdown']);
@@ -103,34 +103,50 @@ export async function getDoc(id: string): Promise<LibraryDoc | null> {
 export async function addDoc(
   docInput: Omit<LibraryDoc, 'id' | 'addedAt'> & { id?: string; addedAt?: string }
 ): Promise<LibraryDoc> {
-  const existing = await listDocs();
-  const currentTotal = existing.reduce((sum, doc) => sum + getTextByteSize(doc.text), 0);
-  const incomingBytes = getTextByteSize(docInput.text);
+  const [newDoc] = await addDocs([docInput]);
+  return newDoc;
+}
 
-  if (currentTotal + incomingBytes > MAX_LIBRARY_BYTES) {
-    throw new Error('Bibliothèque pleine (200 Mo). Supprime des fichiers pour continuer.');
+type LibraryDocInput = Omit<LibraryDoc, 'id' | 'addedAt'> & { id?: string; addedAt?: string };
+
+/** Ajoute ou remplace plusieurs documents dans une seule transaction IndexedDB. */
+export async function addDocs(docInputs: LibraryDocInput[]): Promise<LibraryDoc[]> {
+  if (docInputs.length === 0) return [];
+
+  const existing = await listDocs();
+  const prepared = docInputs.map(docInput => ({
+    ...docInput,
+    id: docInput.id || `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    addedAt: docInput.addedAt || new Date().toISOString(),
+  } as LibraryDoc));
+
+  const replacedIds = new Set(prepared.map(doc => doc.id));
+  const currentBytes = existing
+    .filter(doc => !replacedIds.has(doc.id))
+    .reduce((sum, doc) => sum + getTextByteSize(doc.text), 0);
+  const incomingBytes = prepared.reduce((sum, doc) => sum + getTextByteSize(doc.text), 0);
+
+  if (currentBytes + incomingBytes > MAX_LIBRARY_BYTES) {
+    throw new Error('Bibliothèque pleine (300 Mo). Supprime des fichiers pour continuer.');
   }
 
   if (existing.length === 0 && typeof navigator !== 'undefined' && navigator.storage?.persist) {
     navigator.storage.persist().catch(() => {});
   }
 
-  const newDoc: LibraryDoc = {
-    id: docInput.id || `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    name: docInput.name,
-    type: docInput.type,
-    size: docInput.size,
-    addedAt: docInput.addedAt || new Date().toISOString(),
-    text: docInput.text,
-  };
-
   await runTransaction<void>('readwrite', (store, resolve, reject) => {
-    const req = store.put(newDoc);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    let pending = prepared.length;
+    for (const doc of prepared) {
+      const req = store.put(doc);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        pending -= 1;
+        if (pending === 0) resolve();
+      };
+    }
   });
 
-  return newDoc;
+  return prepared;
 }
 
 export async function renameDoc(id: string, newName: string): Promise<LibraryDoc> {
@@ -209,7 +225,7 @@ export async function importLibrary(jsonStr: string): Promise<{ imported: number
 
     const docBytes = getTextByteSize(item.text);
     if (runningBytes + docBytes > MAX_LIBRARY_BYTES) {
-      throw new Error('Bibliothèque pleine (200 Mo). Supprime des fichiers pour continuer.');
+      throw new Error('Bibliothèque pleine (300 Mo). Supprime des fichiers pour continuer.');
     }
 
     const docId =
