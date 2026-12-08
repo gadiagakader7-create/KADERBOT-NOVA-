@@ -47,6 +47,7 @@ export interface ChatMessage {
       | 'groq'
       | 'gemini'
       | 'systeme'
+      | 'local_library'
       | 'semantique'
       | 'openrouter'
       | 'groq-agent'

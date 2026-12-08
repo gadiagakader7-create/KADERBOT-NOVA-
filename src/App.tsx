@@ -53,6 +53,8 @@ import {
   resoudrePronomsAvecHistorique,
   evaluerCalculMath,
   construirePromptContextuelNova,
+  rechercherFournisseursLocaux,
+  formaterResultatsLocaux,
 } from './core/cognitiveEngine';
 import { ChatTab, AdminMenuItem } from './components/ChatTab';
 import { KnowledgeGraphTab } from './components/KnowledgeGraphTab';
@@ -1426,6 +1428,17 @@ export default function App() {
 
       // Mode 100% local actif / Moteur Nova (SmolLM2-1.7B) sans fallback cloud
       if (config.provider === 'local_only') {
+        setPublicThinkingStatus('Recherche dans mes ressources locales...');
+        const localSearch = await rechercherFournisseursLocaux(text, { limit: 3 });
+        const localSearchText = formaterResultatsLocaux(localSearch);
+        if (localSearchText) {
+          addBotMessage(localSearchText, {
+            source: localSearch.knowledge.length > 0 ? 'local_library' : 'local_memoire',
+          });
+          setIsThinking(false);
+          return;
+        }
+
         const { faitTrouve } = construirePromptContextuelNova(
           text,
           memoire,

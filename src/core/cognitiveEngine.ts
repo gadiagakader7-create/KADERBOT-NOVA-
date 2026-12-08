@@ -7,6 +7,10 @@ import {
   RulesStore,
   SynonymsStore,
 } from '../types/kaderbot';
+import {
+  createLocalProviderBundle,
+} from '../services/localProviders';
+import type { KnowledgeSnippet, LocalProviderBundle, MemorySnippet } from '../types/providers';
 
 type TransformersModule = typeof import('@xenova/transformers');
 
@@ -1476,6 +1480,58 @@ export const SEED_LINKS: LinksStore = {
   moineau: ['oiseau'],
   oiseau: ['animal'],
 };
+
+export interface LocalSearchResult {
+  knowledge: KnowledgeSnippet[];
+  memory: MemorySnippet[];
+}
+
+/**
+ * Point d'entrée unique de la recherche locale. Le moteur orchestre les
+ * fournisseurs, mais ne dépend pas de leur implémentation MiniSearch.
+ */
+export async function rechercherFournisseursLocaux(
+  question: string,
+  options: { limit?: number; providers?: LocalProviderBundle } = {}
+): Promise<LocalSearchResult> {
+  if (!question.trim()) return { knowledge: [], memory: [] };
+
+  const providers = options.providers || createLocalProviderBundle();
+  const limit = options.limit ?? 5;
+  const [knowledgeResult, memoryResult] = await Promise.allSettled([
+    providers.knowledge.search(question, { limit }),
+    providers.memory.search(question, { limit }),
+  ]);
+
+  return {
+    knowledge: knowledgeResult.status === 'fulfilled' ? knowledgeResult.value : [],
+    memory: memoryResult.status === 'fulfilled' ? memoryResult.value : [],
+  };
+}
+
+export function formaterResultatsLocaux(result: LocalSearchResult): string {
+  const sections: string[] = [];
+
+  if (result.knowledge.length > 0) {
+    sections.push(
+      `**Librairie locale**\n${result.knowledge
+        .map(item => `**${item.title}**\n${item.text}`)
+        .join('\n\n')}`
+    );
+  }
+
+  if (result.memory.length > 0) {
+    sections.push(
+      `**Mémoire personnelle**\n${result.memory
+        .map(item => `**${item.title}**\n${item.text}`)
+        .join('\n\n')}`
+    );
+  }
+
+  return sections.length > 0
+    ? `J’ai trouvé ces éléments dans mes ressources locales :\n\n${sections.join('\n\n')}`
+    : '';
+}
 
 /**
  * Construit un prompt chirurgical spécifiquement adapté pour le futur modèle local Nova (SmolLM2-1.7B).
