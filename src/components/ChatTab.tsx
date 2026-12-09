@@ -49,6 +49,8 @@ import {
 } from 'lucide-react';
 import { ChatMessage, ChatThread, PendingAgentAction, ToolExecutionTrace } from '../types/kaderbot';
 import { CodeCanvas } from './CodeCanvas';
+import { LocalMoveInSheet } from './LocalMoveIn';
+import type { LocalResourceDownloadProgress } from '../services/localResourceDownloader';
 import {
   FeedbackRating,
   loadLocalFeedbackVotes,
@@ -854,6 +856,11 @@ interface ChatTabProps {
   isAdminDrawerOpen?: boolean;
   onCloseAdminDrawer?: () => void;
   adminMenuItems?: AdminMenuItem[];
+  showLocalMoveIn?: boolean;
+  localMoveInProgress?: LocalResourceDownloadProgress | null;
+  onAuthorizeLocalMoveIn?: () => void;
+  onLaterLocalMoveIn?: () => void;
+  onLearnMoreLocalMoveIn?: () => void;
 }
 
 export const ChatTab: React.FC<ChatTabProps> = ({
@@ -885,6 +892,11 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   isAdminDrawerOpen = false,
   onCloseAdminDrawer,
   adminMenuItems = [],
+  showLocalMoveIn = false,
+  localMoveInProgress = null,
+  onAuthorizeLocalMoveIn,
+  onLaterLocalMoveIn,
+  onLearnMoreLocalMoveIn,
 }) => {
   const [inputText, setInputText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -1895,6 +1907,15 @@ export const ChatTab: React.FC<ChatTabProps> = ({
           ))}
         </div>
       </div>
+
+      {!isAdmin && showLocalMoveIn && onAuthorizeLocalMoveIn && onLaterLocalMoveIn && onLearnMoreLocalMoveIn && (
+        <LocalMoveInSheet
+          progress={localMoveInProgress}
+          onAuthorize={onAuthorizeLocalMoveIn}
+          onLater={onLaterLocalMoveIn}
+          onLearnMore={onLearnMoreLocalMoveIn}
+        />
+      )}
 
       {/* Input Form Bar : capsule flottante avec ombres douces */}
       <div className="shrink-0 flex-shrink-0 px-3.5 sm:px-6 pb-3.5 sm:pb-6 pt-1 bg-transparent z-20">

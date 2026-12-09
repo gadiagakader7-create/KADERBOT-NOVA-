@@ -69,6 +69,7 @@ import { AttachSheet } from './components/AttachSheet';
 import { ActionMenuModal } from './components/ActionMenuModal';
 import { SettingsModal } from './components/SettingsModal';
 import { AdminAuthScreen } from './components/AdminAuthScreen';
+import { LocalMoveInPage } from './components/LocalMoveIn';
 import {
   activateAdminSession,
   AdminSessionError,
@@ -86,6 +87,15 @@ import {
   listNotes,
 } from './services/personalMemory';
 import { initOtaOnStartup } from './services/otaService';
+import {
+  downloadAndInstallLibraryPack,
+  fetchLibraryPackManifest,
+  resolveLibraryPackArchiveUrl,
+  type LocalResourceDownloadProgress,
+} from './services/localResourceDownloader';
+import { getLocalResourceSnapshotWithStorage } from './services/localResourceManager';
+
+const LOCAL_LIBRARY_MANIFEST_URL = String(import.meta.env.VITE_XHYBRIS_LIBRARY_MANIFEST_URL || '').trim();
 
 export default function App() {
   const isMobileNative = typeof window !== 'undefined' && Capacitor.isNativePlatform();
@@ -142,6 +152,9 @@ export default function App() {
   }, [isMobileNative]);
 
   const [hasAdminUrlParam, setHasAdminUrlParam] = useState<boolean>(() => readAdminUrlParam());
+  const [isLocalMoveInPromptOpen, setIsLocalMoveInPromptOpen] = useState(false);
+  const [isLocalMoveInInfoOpen, setIsLocalMoveInInfoOpen] = useState(false);
+  const [localMoveInProgress, setLocalMoveInProgress] = useState<LocalResourceDownloadProgress | null>(null);
 
   const lockAdmin = useCallback(() => {
     void apiService.logoutAdminSession();
@@ -208,6 +221,62 @@ export default function App() {
   // Vérification OTA silencieuse et non bloquante au démarrage (application mobile uniquement)
   useEffect(() => {
     void initOtaOnStartup('production');
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin || activeTab !== 'chat' || !LOCAL_LIBRARY_MANIFEST_URL || isLocalMoveInInfoOpen) return;
+    const postponedUntil = Number(localStorage.getItem('xhybris_local_move_in_postponed_until') || 0);
+    if (postponedUntil > Date.now()) return;
+    let cancelled = false;
+
+    const checkReadiness = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const manifest = await fetchLibraryPackManifest(LOCAL_LIBRARY_MANIFEST_URL);
+        const resourceId = manifest.packId || manifest.id;
+        const snapshot = await getLocalResourceSnapshotWithStorage();
+        const record = resourceId ? snapshot.records[resourceId] : undefined;
+        if (record?.state === 'installed' && record.version === manifest.version) return;
+        const archiveBytes = manifest.sizes?.archiveBytes || 0;
+        const requiredBytes = Math.ceil(archiveBytes * 1.2);
+        if (snapshot.storageFreeBytes !== undefined && requiredBytes > snapshot.storageFreeBytes) return;
+        if (!cancelled) setIsLocalMoveInPromptOpen(true);
+      } catch {
+        // Une nouvelle vérification aura lieu au prochain retour en ligne.
+      }
+    };
+
+    const timer = window.setTimeout(() => void checkReadiness(), 1800);
+    window.addEventListener('online', checkReadiness);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', checkReadiness);
+    };
+  }, [activeTab, isAdmin, isLocalMoveInInfoOpen]);
+
+  const postponeLocalMoveIn = useCallback(() => {
+    localStorage.setItem('xhybris_local_move_in_postponed_until', String(Date.now() + 24 * 60 * 60 * 1000));
+    setIsLocalMoveInPromptOpen(false);
+  }, []);
+
+  const authorizeLocalMoveIn = useCallback(async () => {
+    if (!LOCAL_LIBRARY_MANIFEST_URL) return;
+    try {
+      const manifest = await fetchLibraryPackManifest(LOCAL_LIBRARY_MANIFEST_URL);
+      const archiveUrl = resolveLibraryPackArchiveUrl(LOCAL_LIBRARY_MANIFEST_URL, manifest);
+      setLocalMoveInProgress({ state: 'checking', downloadedBytes: 0, message: 'Préparation de l’installation…' });
+      await downloadAndInstallLibraryPack(
+        { manifestUrl: LOCAL_LIBRARY_MANIFEST_URL, archiveUrl },
+        setLocalMoveInProgress
+      );
+    } catch (error) {
+      setLocalMoveInProgress({
+        state: 'error',
+        downloadedBytes: 0,
+        message: error instanceof Error ? error.message : 'Installation impossible.',
+      });
+    }
   }, []);
 
   // Verrouillage automatique côté client après 30 min sans interaction utilisateur.
@@ -1759,6 +1828,14 @@ export default function App() {
             isAdminDrawerOpen={isAdmin ? isAdminDrawerOpen : false}
             onCloseAdminDrawer={() => setIsAdminDrawerOpen(false)}
             adminMenuItems={adminMenuItems}
+            showLocalMoveIn={!isAdmin && isLocalMoveInPromptOpen}
+            localMoveInProgress={localMoveInProgress}
+            onAuthorizeLocalMoveIn={authorizeLocalMoveIn}
+            onLaterLocalMoveIn={postponeLocalMoveIn}
+            onLearnMoreLocalMoveIn={() => {
+              setIsLocalMoveInPromptOpen(false);
+              setIsLocalMoveInInfoOpen(true);
+            }}
           />
         )}
 
@@ -1888,6 +1965,16 @@ export default function App() {
 
         {activeTab === 'feedbacks' && isAdmin && (
           <FeedbacksTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
+        )}
+        {!isAdmin && isLocalMoveInInfoOpen && (
+          <div className="absolute inset-0 z-40 flex min-h-0 bg-[#050508]">
+            <LocalMoveInPage
+              onBack={() => {
+                setIsLocalMoveInInfoOpen(false);
+                setIsLocalMoveInPromptOpen(true);
+              }}
+            />
+          </div>
         )}
       </main>
 

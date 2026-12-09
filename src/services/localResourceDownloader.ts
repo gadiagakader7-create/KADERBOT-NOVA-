@@ -48,6 +48,15 @@ export interface LibraryPackDownloadResult {
   importResult: ImportLibraryPackResult;
 }
 
+export function resolveLibraryPackArchiveUrl(
+  manifestUrl: string,
+  manifest: RemoteLibraryPackManifest
+): string {
+  const archivePath = manifest.files?.archive;
+  if (!archivePath) throw new Error('Le manifeste ne fournit pas le nom de l’archive.');
+  return new URL(archivePath, manifestUrl).toString();
+}
+
 function getManifestId(manifest: RemoteLibraryPackManifest): string {
   const id = manifest.packId || manifest.id;
   if (!id || !id.trim()) throw new Error('Le manifeste distant ne contient aucun identifiant de pack.');
