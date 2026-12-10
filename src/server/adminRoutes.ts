@@ -1,3 +1,4 @@
+import path from 'path';
 import type { Express, Request, RequestHandler, Response, NextFunction } from 'express';
 import {
   deleteFile,
@@ -15,15 +16,20 @@ import {
   runSelfModifyProtocol,
 } from '../agent/selfModify';
 import {
-  getIdentitySnapshot,
+  getIdentitySnapshotWithRemoteCheck,
   restoreIdentityBackup,
   saveFullIdentityContent,
+  syncIdentityToGithubManual,
 } from './identityService';
 import {
   deleteFeedbackFromSupabase,
   listFeedbacksFromSupabase,
   updateFeedbackInSupabase,
 } from './supabaseFeedback';
+import {
+  buildCompleteMarkdownBuffer,
+  buildProjectZipBuffer,
+} from './artifactExport';
 
 export interface AdminRoutesDeps {
   requireAdmin: RequestHandler;
@@ -76,6 +82,7 @@ function createStrictAdmin403Guard(requireAdmin: RequestHandler): RequestHandler
 
 export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   const adminGuard = createStrictAdmin403Guard(deps.requireAdmin);
+  const resolvedProjectRoot = path.resolve(deps.projectRoot || process.cwd());
 
   // Liste l'état complet du stockage virtuel /workspace/
   app.get('/api/admin/workspace', adminGuard, (_req, res) => {
@@ -263,9 +270,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   });
 
   // === GESTION ADMIN DE L'IDENTITÉ (AUCUNE ROUTE PUBLIQUE) ===
-  app.get('/api/admin/identity', adminGuard, (_req, res) => {
+  app.get('/api/admin/identity', adminGuard, async (_req, res) => {
     try {
-      return res.json({ ok: true, ...getIdentitySnapshot() });
+      const snapshot = await getIdentitySnapshotWithRemoteCheck();
+      return res.json({ ok: true, ...snapshot });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || "Erreur lecture du fichier d'identité." });
     }
@@ -278,6 +286,15 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       return res.json({ ok: true, ...snapshot });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || "Impossible d'enregistrer l'identité." });
+    }
+  });
+
+  app.post('/api/admin/identity/sync', adminGuard, async (_req, res) => {
+    try {
+      const snapshot = await syncIdentityToGithubManual();
+      return res.json({ ok: true, ...snapshot });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Impossible de synchroniser vers GitHub.' });
     }
   });
 
@@ -325,6 +342,35 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       return res.json({ ok: true });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Impossible de supprimer ce feedback.' });
+    }
+  });
+
+  // === TÉLÉCHARGEMENT SÉCURISÉ DES ARTIFACTS ADMIN (ZIP + MARKDOWN COMPLET) ===
+  app.get('/api/admin/artifacts/zip', adminGuard, async (_req, res) => {
+    try {
+      const { buffer, filename } = await buildProjectZipBuffer(resolvedProjectRoot);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(buffer);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Erreur lors de la génération de l'archive ZIP." });
+    }
+  });
+
+  app.get('/api/admin/artifacts/markdown', adminGuard, (_req, res) => {
+    try {
+      const { buffer, filename } = buildCompleteMarkdownBuffer(resolvedProjectRoot);
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(buffer);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Erreur lors de la génération du Markdown complet.' });
     }
   });
 

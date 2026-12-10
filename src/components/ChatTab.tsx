@@ -46,12 +46,15 @@ import {
   ShieldCheck,
   Paperclip,
   Library,
+  Download,
+  FileCode,
 } from 'lucide-react';
 import { ChatMessage, ChatThread, PendingAgentAction, ToolExecutionTrace } from '../types/kaderbot';
 import { CodeCanvas } from './CodeCanvas';
 import { LocalMoveInSheet } from './LocalMoveIn';
 import type { LocalResourceDownloadProgress } from '../services/localResourceDownloader';
 import { searchRecords } from '../services/miniSearch';
+import { apiService } from '../services/apiService';
 import {
   FeedbackRating,
   loadLocalFeedbackVotes,
@@ -826,6 +829,8 @@ export interface AdminMenuItem {
   label: string;
   icon: React.ReactNode;
   onClick: () => void;
+  badgeDot?: boolean;
+  badgeTitle?: string;
 }
 
 interface ChatTabProps {
@@ -914,10 +919,49 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   const [pendingDownvoteId, setPendingDownvoteId] = useState<string | null>(null);
   const [downvoteComment, setDownvoteComment] = useState('');
   const [submittingFeedbackId, setSubmittingFeedbackId] = useState<string | null>(null);
+  const [downloadingArtifact, setDownloadingArtifact] = useState<'zip' | 'markdown' | null>(null);
+  const [artifactDownloadStatus, setArtifactDownloadStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleDownloadAdminArtifact = async (kind: 'zip' | 'markdown') => {
+    if (!isAdmin || downloadingArtifact) return;
+    setDownloadingArtifact(kind);
+    setArtifactDownloadStatus(null);
+    try {
+      const blob =
+        kind === 'zip'
+          ? await apiService.downloadAdminArtifactZip()
+          : await apiService.downloadAdminArtifactMarkdown();
+      const filename =
+        kind === 'zip' ? 'kaderbot_projet_complet.zip' : 'kaderbot_code_source_complet.md';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setArtifactDownloadStatus({
+        type: 'success',
+        message: `${filename} téléchargé.`,
+      });
+    } catch (err: any) {
+      setArtifactDownloadStatus({
+        type: 'error',
+        message: err?.message || 'Échec du téléchargement.',
+      });
+    } finally {
+      setDownloadingArtifact(null);
+    }
+  };
 
   const findPrecedingUserPrompt = (assistantIndex: number): string => {
     for (let i = assistantIndex - 1; i >= 0; i -= 1) {
@@ -1493,12 +1537,76 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-gray-900/70 hover:bg-gray-800/90 border border-gray-800/80 hover:border-emerald-500/40 text-gray-200 hover:text-white text-xs font-semibold transition active:scale-[0.98] text-left"
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gray-900/70 hover:bg-gray-800/90 border border-gray-800/80 hover:border-emerald-500/40 text-gray-200 hover:text-white text-xs font-semibold transition active:scale-[0.98] text-left"
                 >
-                  <span className="text-emerald-400 shrink-0">{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-emerald-400 shrink-0">{item.icon}</span>
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                  {item.badgeDot && (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 shadow-[0_0_8px_rgba(244,63,94,0.85)] animate-pulse"
+                      title={item.badgeTitle || 'Modification non synchronisée avec GitHub'}
+                      aria-label={item.badgeTitle || 'Modification non synchronisée avec GitHub'}
+                    />
+                  )}
                 </button>
               ))}
+
+              <div className="pt-3 mt-3 border-t border-gray-800/80 space-y-2">
+                <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                  Téléchargement fichiers
+                </p>
+                <button
+                  type="button"
+                  disabled={downloadingArtifact !== null}
+                  onClick={() => void handleDownloadAdminArtifact('zip')}
+                  className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-indigo-950/40 hover:bg-indigo-900/50 disabled:opacity-50 border border-indigo-500/30 hover:border-indigo-400/50 text-indigo-100 text-xs font-semibold transition active:scale-[0.98] text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {downloadingArtifact === 'zip' ? (
+                      <Loader2 className="w-4 h-4 text-indigo-300 animate-spin shrink-0" />
+                    ) : (
+                      <Download className="w-4 h-4 text-indigo-300 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {downloadingArtifact === 'zip' ? 'Génération ZIP...' : 'Projet complet (.ZIP)'}
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={downloadingArtifact !== null}
+                  onClick={() => void handleDownloadAdminArtifact('markdown')}
+                  className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 disabled:opacity-50 border border-emerald-500/30 hover:border-emerald-400/50 text-emerald-100 text-xs font-semibold transition active:scale-[0.98] text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {downloadingArtifact === 'markdown' ? (
+                      <Loader2 className="w-4 h-4 text-emerald-300 animate-spin shrink-0" />
+                    ) : (
+                      <FileCode className="w-4 h-4 text-emerald-300 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {downloadingArtifact === 'markdown'
+                        ? 'Génération Markdown...'
+                        : 'Code source complet (.MD)'}
+                    </span>
+                  </div>
+                </button>
+
+                {artifactDownloadStatus && (
+                  <p
+                    className={`px-2 py-1.5 rounded-lg text-[11px] leading-snug border ${
+                      artifactDownloadStatus.type === 'success'
+                        ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-300'
+                        : 'bg-rose-950/50 border-rose-500/30 text-rose-300'
+                    }`}
+                  >
+                    {artifactDownloadStatus.message}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         </div>

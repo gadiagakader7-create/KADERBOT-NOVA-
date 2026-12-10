@@ -69,6 +69,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
   const [decayReport, setDecayReport] = useState<{ modifs: number; supprimes: number } | null>(null);
   const [isExportingPydroid, setIsExportingPydroid] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
+  const [isExportingMarkdown, setIsExportingMarkdown] = useState(false);
   const [zipExportError, setZipExportError] = useState<string | null>(null);
 
   // Synchronisation Mémoire Hybride (Admin)
@@ -196,6 +197,27 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
       setZipExportError(err?.message || 'Échec du téléchargement de l’archive ZIP.');
     } finally {
       setIsExportingZip(false);
+    }
+  };
+
+  const handleDownloadCompleteMarkdown = async () => {
+    setIsExportingMarkdown(true);
+    setZipExportError(null);
+    try {
+      const blob = await apiService.downloadAdminArtifactMarkdown();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'kaderbot_code_source_complet.md';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err: any) {
+      setZipExportError(err?.message || 'Échec du téléchargement du Markdown complet.');
+    } finally {
+      setIsExportingMarkdown(false);
     }
   };
 
@@ -515,24 +537,45 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={handleDownloadProjectZip}
-          disabled={isExportingZip}
-          className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-lg shadow-purple-950/50 flex items-center justify-center gap-2.5 transition active:scale-95 cursor-pointer"
-        >
-          {isExportingZip ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              <span>Préparation de l'archive ZIP...</span>
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4" />
-              <span>Télécharger le Projet Web Complet (.ZIP)</span>
-            </>
-          )}
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={handleDownloadProjectZip}
+            disabled={isExportingZip || isExportingMarkdown}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-lg shadow-purple-950/50 flex items-center justify-center gap-2.5 transition active:scale-95 cursor-pointer"
+          >
+            {isExportingZip ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Préparation de l'archive ZIP...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                <span>Télécharger le Projet Web Complet (.ZIP)</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadCompleteMarkdown}
+            disabled={isExportingZip || isExportingMarkdown}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2.5 transition active:scale-95 cursor-pointer"
+          >
+            {isExportingMarkdown ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Préparation du Markdown...</span>
+              </>
+            ) : (
+              <>
+                <FileCode className="w-4 h-4" />
+                <span>Télécharger le Code Source Complet (.MD)</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* 2. Sessions Management */}

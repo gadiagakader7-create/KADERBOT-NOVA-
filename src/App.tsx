@@ -76,10 +76,15 @@ import {
   AdminSessionError,
   apiService,
   decideAgentAction,
+  IdentitySnapshotDto,
   onAdminSessionInvalidated,
   sendAgentMessage,
   sendAgentMessageStream,
 } from './services/apiService';
+import {
+  extractModifiedIdentityTerms,
+  isAssistantIdentityQuestion,
+} from './utils/identityQuery';
 import { getDoc } from './services/libraryService';
 import {
   addNote,
@@ -165,6 +170,7 @@ export default function App() {
     setIsActionsModalOpen(false);
     setIsAttachSheetOpen(false);
     setActiveTab('chat');
+    setIsIdentityOutOfSync(false);
     activeThreadIdRef.current = null;
     setActiveThreadId(null);
     setActiveDocIds([]);
@@ -418,6 +424,59 @@ export default function App() {
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingStatus, setThinkingStatus] = useState<string>('XHYBRIS Nova réfléchit...');
   const [isAgentActive, setIsAgentActive] = useState(false);
+  const [isIdentityOutOfSync, setIsIdentityOutOfSync] = useState(false);
+  const lastIdentityUpdatedAtRef = useRef<number>(0);
+  const modifiedIdentityTermsRef = useRef<Set<string>>(new Set());
+
+  const handleIdentitySnapshotChange = useCallback((snapshot: IdentitySnapshotDto) => {
+    setIsIdentityOutOfSync(!snapshot.persistence?.github?.inSync);
+  }, []);
+
+  const handleIdentityUpdated = useCallback(
+    (previousSnapshot: IdentitySnapshotDto | null, nextSnapshot: IdentitySnapshotDto) => {
+      setIsIdentityOutOfSync(!nextSnapshot.persistence?.github?.inSync);
+      lastIdentityUpdatedAtRef.current = Date.now();
+
+      const addedTerms = extractModifiedIdentityTerms(previousSnapshot, nextSnapshot);
+      for (const term of addedTerms) {
+        modifiedIdentityTermsRef.current.add(term);
+      }
+
+      // Purger d'éventuelles anciennes Q&R auto-apprises portant sur l'identité en localStorage
+      setMemoire(prev => {
+        let changed = false;
+        const next: MemoryStore = {};
+        for (const [sujet, entries] of Object.entries(prev)) {
+          const filtered = entries.filter(entry => {
+            const isAutoQa =
+              entry.type === 'question_reponse' &&
+              (entry.source === 'groq' || entry.source === 'gemini');
+            if (isAutoQa && isAssistantIdentityQuestion(entry.question_origine || sujet, modifiedIdentityTermsRef.current)) {
+              changed = true;
+              return false;
+            }
+            return true;
+          });
+          if (filtered.length > 0) {
+            next[sujet] = filtered;
+          } else if (entries.length > 0) {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    apiService
+      .getAdminIdentity()
+      .then(handleIdentitySnapshotChange)
+      .catch(() => {});
+  }, [isAdmin, handleIdentitySnapshotChange]);
+
   // 1. Priorité au Local : Si localStorage est vide après connexion admin, chargement initial serveur
   useEffect(() => {
     if (!isAdmin) return;
@@ -574,6 +633,7 @@ export default function App() {
       author: 'KB',
       text: cleanText,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      createdAtMs: Date.now(),
       meta,
       isNew: true,
     };
@@ -859,6 +919,7 @@ export default function App() {
       author: 'Toi',
       text,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      createdAtMs: Date.now(),
     };
 
     let currentThreadId = activeThreadIdRef.current;
@@ -1343,11 +1404,7 @@ export default function App() {
     }
     } // Fin de if (!hasActiveDocs) pour commandes et salutations
 
-    const isSelfIdentityQuestion =
-      !/\b(?:qui suis[- ]je|sur moi|de moi|me concerne|me connais)\b/i.test(msgClean) &&
-      /\b(?:qui es[- ]?tu|tu es qui|ton nom|quel est ton nom|comment tu t.?appelles|comment t.?appelles[- ]tu|ton createur|qui t.?a cree|qui est ton createur|tes capacites|tes limites|que sais[- ]tu faire|que peux[- ]tu faire|ton role|presente[- ]toi|parle[- ]moi de toi|xhybris|kaderbot)\b/i.test(
-        msgClean
-      );
+    const isSelfIdentityQuestion = isAssistantIdentityQuestion(text, modifiedIdentityTermsRef.current);
 
     // =========================================================================
     // ÉTAPE 1 : LOCAL SÉMANTIQUE (Embeddings Transformers.js côté navigateur)
@@ -1601,7 +1658,12 @@ export default function App() {
       // =========================================================================
       // ÉTAPE 3 : AGENT AVEC OUTILS & ROUTEUR COGNITIF (AVEC FALLBACK /api/chat)
       // =========================================================================
-      const baseHistory = conversationMessages.slice(-10).map(m => ({
+      const identityCutOffMs = isSelfIdentityQuestion ? lastIdentityUpdatedAtRef.current : 0;
+      const historyCandidates =
+        identityCutOffMs > 0
+          ? conversationMessages.filter(m => (m.createdAtMs ?? 0) >= identityCutOffMs)
+          : conversationMessages;
+      const baseHistory = historyCandidates.slice(-10).map(m => ({
         role: m.author === 'Toi' ? ('user' as const) : ('assistant' as const),
         content: m.text,
       }));
@@ -1813,6 +1875,8 @@ export default function App() {
           id: 'identity',
           label: 'Identité',
           icon: <Fingerprint className="w-4 h-4" />,
+          badgeDot: isIdentityOutOfSync,
+          badgeTitle: 'Modification non synchronisée avec GitHub',
           onClick: () => {
             setIsAdminDrawerOpen(false);
             setActiveTab('identity');
@@ -2025,7 +2089,12 @@ export default function App() {
         )}
 
         {activeTab === 'identity' && isAdmin && (
-          <IdentityTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
+          <IdentityTab
+            isAdmin={isAdmin}
+            onBack={() => setActiveTab('chat')}
+            onIdentitySnapshotChange={handleIdentitySnapshotChange}
+            onIdentityUpdated={handleIdentityUpdated}
+          />
         )}
 
         {activeTab === 'feedbacks' && isAdmin && (

@@ -72,6 +72,18 @@ export async function classifyIntentWithRouter(
     clean.includes('kaderbot') ||
     clean.includes('identité') ||
     clean.includes('identite') ||
+    clean.includes('ta version') ||
+    clean.includes('ton histoire') ||
+    clean.includes('ta mission') ||
+    clean.includes('ta personnalit') ||
+    clean.includes('ton architecture') ||
+    clean.includes('ta devise') ||
+    clean.includes('ton surnom') ||
+    clean.includes('tes règles') ||
+    clean.includes('tes regles') ||
+    clean.includes('tes valeurs') ||
+    clean.includes('tes crédits') ||
+    clean.includes('tes credits') ||
     clean.includes('update_identity')
   ) {
     return 'AGENT';

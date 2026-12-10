@@ -229,7 +229,9 @@ app.post('/api/chat', async (req, res) => {
     const formattedHistory = history
       .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'XHYBRIS Nova'}: ${h.content}`)
       .join('\n');
-    const fullPrompt = `${effectiveSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nXHYBRIS Nova:`;
+    const geminiChatPrompt = formattedHistory
+      ? `Historique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nXHYBRIS Nova:`
+      : `Utilisateur: ${prompt}\nXHYBRIS Nova:`;
 
     // A. OpenRouter Provider (Exclusively using process.env.OPENROUTER_API_KEY)
     if (provider === 'openrouter') {
@@ -237,7 +239,7 @@ app.post('/api/chat', async (req, res) => {
 
       if (!serverOpenRouterKey) {
         console.warn('Pas de OPENROUTER_API_KEY sur le serveur, bascule transparente sur Gemini (GEMINI_API_KEY)');
-        const geminiRes = await callGeminiWithFallback(fullPrompt);
+        const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
         return res.json({
           text: geminiRes.text,
           provider: 'gemini',
@@ -258,7 +260,7 @@ app.post('/api/chat', async (req, res) => {
         return res.json({ text, provider: 'openrouter', model: actualModel });
       } catch (openRouterErr: any) {
         console.warn(`OpenRouter indisponible (${openRouterErr.message}), bascule de secours sur Gemini...`);
-        const geminiRes = await callGeminiWithFallback(fullPrompt);
+        const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
         return res.json({
           text: geminiRes.text,
           provider: 'gemini',
@@ -275,7 +277,7 @@ app.post('/api/chat', async (req, res) => {
 
       if (!serverGroqKey) {
         console.warn('Pas de GROQ_API_KEY sur le serveur, bascule transparente sur Gemini (GEMINI_API_KEY)');
-        const geminiRes = await callGeminiWithFallback(fullPrompt);
+        const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
         return res.json({
           text: geminiRes.text,
           provider: 'gemini',
@@ -290,7 +292,7 @@ app.post('/api/chat', async (req, res) => {
         return res.json({ text, provider: 'groq', model: actualModel });
       } catch (groqErr: any) {
         console.warn(`Groq indisponible (${groqErr.message}), bascule de secours sur Gemini...`);
-        const geminiRes = await callGeminiWithFallback(fullPrompt);
+        const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
         return res.json({
           text: geminiRes.text,
           provider: 'gemini',
@@ -302,7 +304,7 @@ app.post('/api/chat', async (req, res) => {
     }
 
     // C. Default: Gemini 3.8 Flash (Exclusively using process.env.GEMINI_API_KEY via ai client)
-    const geminiRes = await callGeminiWithFallback(fullPrompt);
+    const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
     return res.json({ text: geminiRes.text, provider: 'gemini', model: geminiRes.model });
   } catch (error: any) {
     console.error('Erreur /api/chat:', error);

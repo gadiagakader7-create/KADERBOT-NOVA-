@@ -445,6 +445,36 @@ export const apiService = {
     return blob;
   },
 
+  async downloadAdminArtifactZip(): Promise<Blob> {
+    const res = await adminFetch('/api/admin/artifacts/zip', {
+      method: 'GET',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `Erreur HTTP ${res.status}` }));
+      throw new Error(err.error || "Erreur lors du téléchargement de l'archive ZIP.");
+    }
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      throw new Error('Archive ZIP vide reçue du serveur.');
+    }
+    return blob;
+  },
+
+  async downloadAdminArtifactMarkdown(): Promise<Blob> {
+    const res = await adminFetch('/api/admin/artifacts/markdown', {
+      method: 'GET',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `Erreur HTTP ${res.status}` }));
+      throw new Error(err.error || 'Erreur lors du téléchargement du Markdown complet.');
+    }
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      throw new Error('Document Markdown vide reçu du serveur.');
+    }
+    return blob;
+  },
+
   async sendAgentMessage(
     prompt: string,
     history: Array<{ role: string; content: string }> = [],
@@ -613,6 +643,18 @@ export const apiService = {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.error || `Impossible d'enregistrer l'identité (${res.status}).`);
+    }
+    return data;
+  },
+
+  async syncAdminIdentity(): Promise<IdentitySnapshotDto> {
+    const res = await adminFetch('/api/admin/identity/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de synchroniser vers GitHub (${res.status}).`);
     }
     return data;
   },
@@ -813,7 +855,13 @@ export interface IdentitySnapshotDto {
       configured: boolean;
       repo: string;
       branch: string;
+      inSync: boolean;
+      localSha?: string;
+      remoteSha?: string;
+      lastCheckedAt?: string;
       lastSyncedAt?: string;
+      commitSha?: string;
+      commitUrl?: string;
       ok?: boolean;
       error?: string;
     };

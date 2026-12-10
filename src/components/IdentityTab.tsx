@@ -15,18 +15,28 @@ import {
   CheckCircle2,
   ShieldCheck,
   GitBranch,
+  UploadCloud,
+  ExternalLink,
 } from 'lucide-react';
 import { apiService, IdentitySnapshotDto } from '../services/apiService';
 
 interface IdentityTabProps {
   isAdmin: boolean;
   onBack: () => void;
+  onIdentitySnapshotChange?: (snapshot: IdentitySnapshotDto) => void;
+  onIdentityUpdated?: (previousSnapshot: IdentitySnapshotDto | null, nextSnapshot: IdentitySnapshotDto) => void;
 }
 
-export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => {
+export const IdentityTab: React.FC<IdentityTabProps> = ({
+  isAdmin,
+  onBack,
+  onIdentitySnapshotChange,
+  onIdentityUpdated,
+}) => {
   const [snapshot, setSnapshot] = useState<IdentitySnapshotDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -37,19 +47,30 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
 
+  const applySnapshot = useCallback(
+    (data: IdentitySnapshotDto, previous: IdentitySnapshotDto | null = null, isUpdate = false) => {
+      setSnapshot(data);
+      onIdentitySnapshotChange?.(data);
+      if (isUpdate) {
+        onIdentityUpdated?.(previous, data);
+      }
+    },
+    [onIdentitySnapshotChange, onIdentityUpdated]
+  );
+
   const loadIdentity = useCallback(async () => {
     if (!isAdmin) return;
     setIsLoading(true);
     setErrorMsg(null);
     try {
       const data = await apiService.getAdminIdentity();
-      setSnapshot(data);
+      applySnapshot(data);
     } catch (err: any) {
       setErrorMsg(err?.message || "Impossible de charger l'identité.");
     } finally {
       setIsLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, applySnapshot]);
 
   useEffect(() => {
     void loadIdentity();
@@ -86,6 +107,47 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
     setEditingDraft('');
   };
 
+  const buildUpdatedMarkdown = (baseSnapshot: IdentitySnapshotDto, num: number, trimmedDraft: string): string => {
+    const updatedSections = baseSnapshot.sections.map(sec =>
+      sec.number === num ? { ...sec, content: trimmedDraft } : sec
+    );
+    const preambleMatch = baseSnapshot.content.split(/\n##\s+1\./)[0]?.trim() || '# Identité Officielle — XHYBRIS Nova';
+    return (
+      `${preambleMatch}\n\n` +
+      updatedSections
+        .sort((a, b) => a.number - b.number)
+        .map(sec => `${sec.fullHeading}\n${sec.content.trim()}`)
+        .join('\n\n') +
+      '\n'
+    );
+  };
+
+  const saveDraftIfEditing = async (): Promise<IdentitySnapshotDto | null> => {
+    if (!snapshot || editingSectionNum === null) return snapshot;
+    const currentSection = snapshot.sections.find(s => s.number === editingSectionNum);
+    const trimmedDraft = editingDraft.trim();
+    if (!trimmedDraft) {
+      throw new Error('Le contenu de la section ne peut pas être vide.');
+    }
+    if (trimmedDraft === (currentSection?.content.trim() || '')) {
+      setEditingSectionNum(null);
+      setEditingDraft('');
+      return snapshot;
+    }
+
+    const nextMarkdown = buildUpdatedMarkdown(snapshot, editingSectionNum, trimmedDraft);
+    if (nextMarkdown.length >= 20000) {
+      throw new Error(`Taille maximale dépassée (${nextMarkdown.length} / 20 000 caractères max).`);
+    }
+
+    const prevSnapshot = snapshot;
+    const updated = await apiService.saveAdminIdentity(nextMarkdown);
+    applySnapshot(updated, prevSnapshot, true);
+    setEditingSectionNum(null);
+    setEditingDraft('');
+    return updated;
+  };
+
   const handleSaveSection = async (num: number) => {
     if (!snapshot) return;
     const trimmedDraft = editingDraft.trim();
@@ -94,18 +156,7 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
       return;
     }
 
-    const updatedSections = snapshot.sections.map(sec =>
-      sec.number === num ? { ...sec, content: trimmedDraft } : sec
-    );
-    const preambleMatch = snapshot.content.split(/\n##\s+1\./)[0]?.trim() || '# Identité Officielle — XHYBRIS Nova';
-    const nextMarkdown =
-      `${preambleMatch}\n\n` +
-      updatedSections
-        .sort((a, b) => a.number - b.number)
-        .map(sec => `${sec.fullHeading}\n${sec.content.trim()}`)
-        .join('\n\n') +
-      '\n';
-
+    const nextMarkdown = buildUpdatedMarkdown(snapshot, num, trimmedDraft);
     if (nextMarkdown.length >= 20000) {
       setErrorMsg(`Taille maximale dépassée (${nextMarkdown.length} / 20 000 caractères max).`);
       return;
@@ -115,15 +166,37 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
     setErrorMsg(null);
     setStatusMsg(null);
     try {
+      const prevSnapshot = snapshot;
       const updated = await apiService.saveAdminIdentity(nextMarkdown);
-      setSnapshot(updated);
+      applySnapshot(updated, prevSnapshot, true);
       setEditingSectionNum(null);
       setEditingDraft('');
-      setStatusMsg(`Section ${num} enregistrée et rechargée en mémoire.`);
+      setStatusMsg(
+        `Section ${num} enregistrée et appliquée à XHYBRIS Nova. Pense à cliquer sur « Synchroniser » pour pousser la modification sur GitHub.`
+      );
     } catch (err: any) {
       setErrorMsg(err?.message || "Erreur lors de l'enregistrement.");
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleSyncGithub = async () => {
+    if (!snapshot) return;
+    setIsSyncing(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (editingSectionNum !== null) {
+        await saveDraftIfEditing();
+      }
+      const synced = await apiService.syncAdminIdentity();
+      applySnapshot(synced);
+      setStatusMsg('Identité synchronisée avec GitHub — Render récupérera cette version au prochain déploiement.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erreur lors de la synchronisation GitHub.');
+    } finally {
+      setIsSyncing(false);
     }
   };
 
@@ -133,11 +206,12 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
     setStatusMsg(null);
     setConfirmRestore(false);
     try {
+      const prevSnapshot = snapshot;
       const restored = await apiService.restoreAdminIdentity();
-      setSnapshot(restored);
+      applySnapshot(restored, prevSnapshot, true);
       setEditingSectionNum(null);
       setEditingDraft('');
-      setStatusMsg('Version précédente restaurée et rechargée en mémoire.');
+      setStatusMsg('Version précédente restaurée et appliquée en mémoire. Pense à synchroniser avec GitHub si besoin.');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Erreur lors de la restauration.');
     } finally {
@@ -150,6 +224,15 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean);
+
+  const editingSectionSavedContent =
+    editingSectionNum !== null
+      ? snapshot?.sections.find(s => s.number === editingSectionNum)?.content.trim() || ''
+      : '';
+  const hasUnsavedDraft =
+    editingSectionNum !== null && editingDraft.trim() !== editingSectionSavedContent;
+  const githubInSync = Boolean(snapshot?.persistence.github.inSync) && !hasUnsavedDraft;
+  const showRedDot = Boolean(snapshot) && !githubInSync;
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#050508] text-gray-100 max-w-5xl mx-auto w-full space-y-5">
@@ -168,11 +251,31 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
           <button
             type="button"
             onClick={() => void loadIdentity()}
-            disabled={isLoading}
+            disabled={isLoading || isSyncing}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#121622] hover:bg-[#161c2c] border border-gray-800 text-xs font-medium text-gray-300 transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Actualiser</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSyncGithub()}
+            disabled={!snapshot || isSyncing || isSaving || isRestoring}
+            className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition active:scale-95 disabled:opacity-40 ${
+              showRedDot
+                ? 'bg-rose-600 hover:bg-rose-500 border border-rose-400/60 text-white shadow-[0_0_16px_rgba(244,63,94,0.35)]'
+                : 'bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200'
+            }`}
+          >
+            {showRedDot && (
+              <span
+                className="w-2.5 h-2.5 rounded-full bg-white ring-2 ring-rose-300/80 animate-pulse shrink-0"
+                title="Non synchronisé avec GitHub"
+              />
+            )}
+            <UploadCloud className={`w-3.5 h-3.5 ${isSyncing ? 'animate-bounce' : ''}`} />
+            <span>{isSyncing ? 'Synchronisation...' : 'Synchroniser'}</span>
           </button>
 
           <button
@@ -230,13 +333,19 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
       {/* En-tête */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-gray-800 pb-4">
         <div>
-          <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+          <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2 flex-wrap">
             <Fingerprint className="w-5 h-5 text-emerald-400" />
             <span>Identité Officielle — XHYBRIS Nova</span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-950/70 border border-amber-700/50 text-amber-300 inline-flex items-center gap-1">
               <ShieldCheck className="w-3 h-3" />
               Admin
             </span>
+            {showRedDot && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-950/80 border border-rose-500/60 text-rose-200">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                <span>Non synchronisé GitHub</span>
+              </span>
+            )}
           </h2>
           <p className="text-xs text-gray-400 mt-1">
             Source de vérité injectée automatiquement au serveur pour toutes les discussions et questions sur XHYBRIS Nova.
@@ -247,28 +356,79 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
         </div>
       </div>
 
-      {/* Statut de persistance Render */}
+      {/* Statut de synchronisation GitHub & Render */}
       {snapshot && (
-        <div className="p-3.5 rounded-2xl bg-[#090B10] border border-gray-800/90 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-gray-300">
-            <GitBranch className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span>
-              {snapshot.persistence.github.configured
-                ? `Sync GitHub active (${snapshot.persistence.github.repo} · ${snapshot.persistence.github.branch}) — survit aux redéploiements Render.`
-                : 'Miroir disque actif (data/xhybris_identity.md). Pour survivre à un redéploiement Render gratuit, configure GITHUB_TOKEN et GITHUB_REPO.'}
-            </span>
-          </div>
-          {snapshot.persistence.github.configured && snapshot.persistence.github.lastSyncedAt && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            showRedDot
+              ? 'bg-rose-950/25 border-rose-500/50'
+              : 'bg-[#090B10] border-emerald-500/35'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2.5 text-gray-200 min-w-0">
             <span
-              className={`text-[10px] font-mono px-2 py-0.5 rounded border shrink-0 ${
-                snapshot.persistence.github.ok
-                  ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
-                  : 'bg-rose-950/50 border-rose-700/50 text-rose-300'
+              className={`w-3 h-3 rounded-full shrink-0 mt-1 sm:mt-0 ${
+                showRedDot
+                  ? 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.9)] animate-pulse'
+                  : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+              }`}
+            />
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-semibold flex items-center gap-1.5 flex-wrap">
+                <GitBranch className={`w-3.5 h-3.5 shrink-0 ${showRedDot ? 'text-rose-400' : 'text-emerald-400'}`} />
+                {hasUnsavedDraft ? (
+                  <span className="text-rose-200">
+                    Modification en cours non enregistrée et non synchronisée avec GitHub.
+                  </span>
+                ) : showRedDot ? (
+                  <span className="text-rose-200">
+                    Modification locale non synchronisée avec GitHub — clique sur « Synchroniser » pour éviter de la perdre au prochain déploiement Render.
+                  </span>
+                ) : (
+                  <span className="text-emerald-200">
+                    Identité synchronisée avec GitHub ({snapshot.persistence.github.repo} · {snapshot.persistence.github.branch}).
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-400">
+                {snapshot.persistence.github.configured
+                  ? `Cible : ${snapshot.persistence.github.repo} (${snapshot.persistence.github.branch}) → ${snapshot.persistence.primaryPath}`
+                  : 'Configuration serveur requise pour pousser sur GitHub : GITHUB_TOKEN et GITHUB_REPO (et GITHUB_BRANCH optionnel).'}
+              </p>
+              {snapshot.persistence.github.error && showRedDot && (
+                <p className="text-[11px] text-rose-300">
+                  Dernier retour GitHub : {snapshot.persistence.github.error}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {snapshot.persistence.github.commitUrl && githubInSync && (
+              <a
+                href={snapshot.persistence.github.commitUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#121622] hover:bg-[#161c2c] border border-gray-800 text-[11px] text-emerald-300 transition"
+              >
+                <span>Commit</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleSyncGithub()}
+              disabled={isSyncing || isSaving || isRestoring}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition disabled:opacity-40 ${
+                showRedDot
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                  : 'bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-700/60 text-emerald-200'
               }`}
             >
-              {snapshot.persistence.github.ok ? 'GitHub synchronisé' : `Sync erreur : ${snapshot.persistence.github.error}`}
-            </span>
-          )}
+              <UploadCloud className="w-3.5 h-3.5" />
+              <span>{isSyncing ? 'Synchronisation...' : showRedDot ? 'Synchroniser' : 'Re-synchroniser'}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -342,6 +502,12 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
                       <span className="text-xs sm:text-sm font-bold text-white truncate">
                         {sec.number}. {sec.title}
                       </span>
+                      {isEditing && editingDraft.trim() !== sec.content.trim() && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0"
+                          title="Modification non enregistrée et non synchronisée avec GitHub"
+                        />
+                      )}
                     </button>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -385,7 +551,7 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
                             <button
                               type="button"
                               onClick={cancelEditing}
-                              disabled={isSaving}
+                              disabled={isSaving || isSyncing}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs text-gray-200 transition"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -394,7 +560,7 @@ export const IdentityTab: React.FC<IdentityTabProps> = ({ isAdmin, onBack }) => 
                             <button
                               type="button"
                               onClick={() => void handleSaveSection(sec.number)}
-                              disabled={isSaving}
+                              disabled={isSaving || isSyncing}
                               className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-bold text-white transition"
                             >
                               <Check className="w-3.5 h-3.5" />

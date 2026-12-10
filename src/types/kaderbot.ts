@@ -34,6 +34,7 @@ export interface ChatMessage {
   author: 'Toi' | 'KB';
   text: string;
   timestamp: string;
+  createdAtMs?: number;
   confidence?: number;
   isNew?: boolean;
   meta?: {
