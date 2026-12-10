@@ -51,6 +51,7 @@ import { ChatMessage, ChatThread, PendingAgentAction, ToolExecutionTrace } from 
 import { CodeCanvas } from './CodeCanvas';
 import { LocalMoveInSheet } from './LocalMoveIn';
 import type { LocalResourceDownloadProgress } from '../services/localResourceDownloader';
+import { searchRecords } from '../services/miniSearch';
 import {
   FeedbackRating,
   loadLocalFeedbackVotes,
@@ -1153,11 +1154,16 @@ export const ChatTab: React.FC<ChatTabProps> = ({
     }
   };
 
-  const filteredThreads = (threads || []).filter(t => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (t.title || '').toLowerCase().includes(q);
-  });
+  const filteredThreads = searchRecords(
+    (threads || []).map(thread => ({
+      ...thread,
+      id: thread.id,
+      title: thread.title || '',
+      text: thread.messages.map(message => message.text).join('\n'),
+    })),
+    searchQuery,
+    { fields: ['title', 'text'] }
+  );
 
   return (
     <div className={`flex-1 flex flex-col h-full min-h-0 relative overflow-hidden bg-[#050508] ${isAdmin ? 'cyber-bg' : 'public-bg'}`}>

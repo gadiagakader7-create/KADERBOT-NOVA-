@@ -29,6 +29,7 @@ import {
   fetchAdminFeedbackStatus,
   updateFeedbackReview,
 } from '../services/feedbackService';
+import { searchRecords } from '../services/miniSearch';
 
 interface FeedbacksTabProps {
   isAdmin: boolean;
@@ -85,14 +86,19 @@ export const FeedbacksTab: React.FC<FeedbacksTabProps> = ({ isAdmin, onBack }) =
   }, [feedbacks]);
 
   const filteredFeedbacks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return feedbacks.filter(item => {
+    const searchedFeedbacks = searchRecords(
+      feedbacks.map(item => ({
+        ...item,
+        id: item.id,
+        title: item.userPrompt || '',
+        text: `${item.assistantResponse}\n${item.comment || ''}\n${item.adminNote || ''}\n${item.model || ''}`,
+      })),
+      searchQuery,
+      { fields: ['title', 'text'] }
+    );
+    return searchedFeedbacks.filter(item => {
       if (ratingFilter !== 'all' && item.rating !== ratingFilter) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (q) {
-        const hay = `${item.userPrompt}\n${item.assistantResponse}\n${item.comment || ''}\n${item.adminNote || ''}\n${item.model || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
   }, [feedbacks, ratingFilter, statusFilter, searchQuery]);

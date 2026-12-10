@@ -19,7 +19,8 @@ import {
   RulesStore,
   SynonymsStore,
 } from '../types/kaderbot';
-import { deduireChaine, sansAccent } from '../core/cognitiveEngine';
+import { deduireChaine } from '../core/cognitiveEngine';
+import { searchRecords } from '../services/miniSearch';
 
 interface KnowledgeGraphTabProps {
   memoire: MemoryStore;
@@ -90,12 +91,15 @@ export const KnowledgeGraphTab: React.FC<KnowledgeGraphTabProps> = ({
 
   // Filtered concepts
   const filteredConcepts = useMemo(() => {
-    if (!searchQuery.trim()) return conceptsList;
-    const qNorm = sansAccent(searchQuery.toLowerCase());
-    return conceptsList.filter(
-      c =>
-        sansAccent(c.sujet).includes(qNorm) ||
-        sansAccent(c.bestDef).includes(qNorm)
+    return searchRecords(
+      conceptsList.map(concept => ({
+        ...concept,
+        id: concept.sujet,
+        title: concept.sujet,
+        text: concept.bestDef,
+      })),
+      searchQuery,
+      { fields: ['title', 'text'] }
     );
   }, [conceptsList, searchQuery]);
 

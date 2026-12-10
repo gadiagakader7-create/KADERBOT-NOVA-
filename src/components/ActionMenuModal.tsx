@@ -12,6 +12,7 @@ import {
   List,
   Search,
 } from 'lucide-react';
+import { searchRecords } from '../services/miniSearch';
 
 interface ActionMenuModalProps {
   isOpen: boolean;
@@ -118,14 +119,16 @@ export const ActionMenuModal: React.FC<ActionMenuModalProps> = ({
 
   const currentActions = actionsMap[activeCategory] || [];
   const filteredActions = searchFilter
-    ? Object.values(actionsMap)
-        .flat()
-        .filter(
-          a =>
-            a.label.toLowerCase().includes(searchFilter.toLowerCase()) ||
-            a.cmd.toLowerCase().includes(searchFilter.toLowerCase()) ||
-            a.desc.toLowerCase().includes(searchFilter.toLowerCase())
-        )
+    ? searchRecords(
+        Object.values(actionsMap).flat().map((action, index) => ({
+          ...action,
+          id: `${action.cmd}-${index}`,
+          title: action.label,
+          text: `${action.cmd}\n${action.desc}`,
+        })),
+        searchFilter,
+        { fields: ['title', 'text'] }
+      )
     : currentActions;
 
   return (
