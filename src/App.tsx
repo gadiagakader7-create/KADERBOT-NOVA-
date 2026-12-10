@@ -54,7 +54,9 @@ import {
   evaluerCalculMath,
   construirePromptContextuelNova,
   rechercherFournisseursLocaux,
+  rechercherFournisseurs,
   formaterResultatsLocaux,
+  formaterResultatsRecherche,
 } from './core/cognitiveEngine';
 import { ChatTab, AdminMenuItem } from './components/ChatTab';
 import { KnowledgeGraphTab } from './components/KnowledgeGraphTab';
@@ -974,6 +976,7 @@ export default function App() {
     const hasActiveDocs = activeDocsForPrompt.length > 0;
     let promptToSend = text;
     let wasDocsTruncated = false;
+    let miniSearchResult: Awaited<ReturnType<typeof rechercherFournisseurs>> | null = null;
 
     if (hasActiveDocs) {
       const totalDocChars = activeDocsForPrompt.reduce((sum, d) => sum + d.text.length, 0);
@@ -999,6 +1002,17 @@ export default function App() {
         .join('\n\n');
 
       promptToSend = `DOCUMENT(S) FOURNI(S) PAR L'UTILISATEUR :\n${docsBlock}\n\nQUESTION :\n${text}`;
+    }
+
+    // MiniSearch est le moteur principal de contexte pour tous les fournisseurs.
+    // En Cloud, ses résultats sont transmis au modèle comme contexte local vérifiable.
+    if (!hasActiveDocs) {
+      setPublicThinkingStatus('Recherche avec MiniSearch...');
+      miniSearchResult = await rechercherFournisseurs(text, { limit: 3 });
+      const searchContext = formaterResultatsRecherche(miniSearchResult);
+      if (searchContext && config.provider !== 'local_only') {
+        promptToSend = `${searchContext}\n\nQUESTION DE L'UTILISATEUR :\n${text}`;
+      }
     }
 
     if (!hasActiveDocs) {
@@ -1498,7 +1512,7 @@ export default function App() {
       // Mode 100% local actif / Moteur Nova (SmolLM2-1.7B) sans fallback cloud
       if (config.provider === 'local_only') {
         setPublicThinkingStatus('Recherche dans mes ressources locales...');
-        const localSearch = await rechercherFournisseursLocaux(text, { limit: 3 });
+        const localSearch = miniSearchResult || await rechercherFournisseursLocaux(text, { limit: 3 });
         const localSearchText = formaterResultatsLocaux(localSearch);
         if (localSearchText) {
           addBotMessage(localSearchText, {

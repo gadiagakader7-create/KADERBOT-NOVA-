@@ -1487,10 +1487,10 @@ export interface LocalSearchResult {
 }
 
 /**
- * Point d'entrée unique de la recherche locale. Le moteur orchestre les
- * fournisseurs, mais ne dépend pas de leur implémentation MiniSearch.
+ * Point d'entrée unique de la recherche de contexte. Le moteur orchestre les
+ * fournisseurs MiniSearch et peut préparer un contexte pour le Cloud ou le Local.
  */
-export async function rechercherFournisseursLocaux(
+export async function rechercherFournisseurs(
   question: string,
   options: { limit?: number; providers?: LocalProviderBundle } = {}
 ): Promise<LocalSearchResult> {
@@ -1508,6 +1508,9 @@ export async function rechercherFournisseursLocaux(
     memory: memoryResult.status === 'fulfilled' ? memoryResult.value : [],
   };
 }
+
+/** Alias conservé pour les appels historiques du mode hors ligne. */
+export const rechercherFournisseursLocaux = rechercherFournisseurs;
 
 export function formaterResultatsLocaux(result: LocalSearchResult): string {
   const sections: string[] = [];
@@ -1532,6 +1535,8 @@ export function formaterResultatsLocaux(result: LocalSearchResult): string {
     ? `J’ai trouvé ces éléments dans mes ressources locales :\n\n${sections.join('\n\n')}`
     : '';
 }
+
+export const formaterResultatsRecherche = formaterResultatsLocaux;
 
 /**
  * Construit un prompt chirurgical spécifiquement adapté pour le futur modèle local Nova (SmolLM2-1.7B).

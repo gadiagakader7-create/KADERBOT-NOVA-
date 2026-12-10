@@ -11,6 +11,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Plus,
+  Search,
 } from 'lucide-react';
 import { LibraryDoc } from '../types/kaderbot';
 import {
@@ -30,6 +31,7 @@ import {
   LIBRARY_BACKUP_EXTENSIONS,
 } from '../services/filePickerService';
 import { DeviceFileBrowserModal } from './DeviceFileBrowserModal';
+import { LocalLibraryProvider } from '../services/localProviders';
 
 interface LibraryTabProps {
   activeDocIds: string[];
@@ -68,6 +70,9 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResultIds, setSearchResultIds] = useState<string[] | null>(null);
+  const searchProviderRef = useRef(new LocalLibraryProvider());
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -101,6 +106,16 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     if (!res.ok && res.error) {
       setErrorMsg(res.error);
     }
+  };
+
+  const handleSearch = async (query: string) => {
+    setSearchQuery(query);
+    if (!query.trim()) {
+      setSearchResultIds(null);
+      return;
+    }
+    const results = await searchProviderRef.current.search(query, { limit: 100 });
+    setSearchResultIds(results.map(result => result.id));
   };
 
   const handleSaveRename = async (id: string) => {
@@ -198,6 +213,11 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
   const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
   const usagePercent = Math.min(100, Math.round((totalBytes / MAX_LIBRARY_BYTES) * 100));
+  const visibleDocs = searchResultIds
+    ? searchResultIds
+        .map(id => docs.find(doc => doc.id === id))
+        .filter((doc): doc is LibraryDoc => Boolean(doc))
+    : docs;
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#050508] text-gray-100 max-w-5xl mx-auto w-full space-y-6">
@@ -294,6 +314,18 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         </div>
       </div>
 
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={e => void handleSearch(e.target.value)}
+          placeholder="Rechercher dans la Librairie avec MiniSearch..."
+          className="w-full rounded-xl border border-gray-800 bg-[#090B10] py-2.5 pl-9 pr-3 text-sm text-white placeholder-gray-500 outline-none transition focus:border-emerald-500/50"
+          aria-label="Rechercher dans la Librairie"
+        />
+      </div>
+
       {/* Messages d'erreur / statut */}
       {errorMsg && (
         <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 text-xs flex items-center gap-2">
@@ -315,9 +347,13 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs sm:text-sm text-gray-400">
           Aucun fichier. Utilise le 📎 dans la zone de saisie pour en ajouter.
         </div>
+      ) : visibleDocs.length === 0 ? (
+        <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs sm:text-sm text-gray-400">
+          Aucun résultat pour cette recherche.
+        </div>
       ) : (
         <div className="space-y-2.5">
-          {docs.map(doc => {
+          {visibleDocs.map(doc => {
             const isActive = activeDocIds.includes(doc.id);
             const isEditing = editingId === doc.id;
             const isDeleting = confirmDeleteId === doc.id;
