@@ -629,16 +629,82 @@ export const apiService = {
     return data;
   },
 
-  async getAdminFeedbackStatus(): Promise<{ configured: boolean; chatCount: number }> {
+  async getAdminFeedbackStatus(): Promise<{
+    configured: boolean;
+    chatCount: number;
+    telegram: { configured: boolean; chatCount: number };
+    supabase: {
+      urlConfigured: boolean;
+      publishableConfigured: boolean;
+      secretConfigured: boolean;
+      ready: boolean;
+      tableReady: boolean;
+      error?: string;
+    };
+    setupSql: string;
+  }> {
     const res = await adminFetch('/api/admin/feedback-status');
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || `Impossible de vérifier le relais Telegram (${res.status}).`);
+      throw new Error(data.error || `Impossible de vérifier le statut des feedbacks (${res.status}).`);
     }
+    const configured = Boolean(data?.telegram?.configured ?? data?.configured);
+    const chatCount =
+      typeof data?.telegram?.chatCount === 'number'
+        ? data.telegram.chatCount
+        : typeof data?.chatCount === 'number'
+        ? data.chatCount
+        : 0;
+
     return {
-      configured: Boolean(data?.configured),
-      chatCount: typeof data?.chatCount === 'number' ? data.chatCount : 0,
+      configured,
+      chatCount,
+      telegram: { configured, chatCount },
+      supabase: {
+        urlConfigured: Boolean(data?.supabase?.urlConfigured),
+        publishableConfigured: Boolean(data?.supabase?.publishableConfigured),
+        secretConfigured: Boolean(data?.supabase?.secretConfigured),
+        ready: Boolean(data?.supabase?.ready),
+        tableReady: Boolean(data?.supabase?.tableReady),
+        error: typeof data?.supabase?.error === 'string' ? data.supabase.error : undefined,
+      },
+      setupSql: typeof data?.setupSql === 'string' ? data.setupSql : '',
     };
+  },
+
+  async getAdminFeedbacks(limit = 200): Promise<any[]> {
+    const res = await adminFetch(`/api/admin/feedbacks?limit=${encodeURIComponent(String(limit))}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de charger les feedbacks (${res.status}).`);
+    }
+    return Array.isArray(data?.items) ? data.items : [];
+  },
+
+  async updateAdminFeedback(
+    feedbackId: string,
+    updates: { status: 'new' | 'reviewed' | 'resolved'; adminNote?: string }
+  ): Promise<any> {
+    const res = await adminFetch(`/api/admin/feedbacks/${encodeURIComponent(feedbackId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de mettre à jour le feedback (${res.status}).`);
+    }
+    return data?.item;
+  },
+
+  async deleteAdminFeedback(feedbackId: string): Promise<void> {
+    const res = await adminFetch(`/api/admin/feedbacks/${encodeURIComponent(feedbackId)}`, {
+      method: 'DELETE',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de supprimer le feedback (${res.status}).`);
+    }
   },
 
   async extractFileText(file: File): Promise<{
