@@ -19,6 +19,11 @@ import {
   restoreIdentityBackup,
   saveFullIdentityContent,
 } from './identityService';
+import {
+  deleteFeedbackFromSupabase,
+  listFeedbacksFromSupabase,
+  updateFeedbackInSupabase,
+} from './supabaseFeedback';
 
 export interface AdminRoutesDeps {
   requireAdmin: RequestHandler;
@@ -282,6 +287,44 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       return res.json({ ok: true, ...snapshot });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || "Impossible de restaurer la version précédente." });
+    }
+  });
+
+  // === GESTION ADMIN DES FEEDBACKS SUPABASE ===
+  app.get('/api/admin/feedbacks', adminGuard, async (req, res) => {
+    try {
+      const rawLimit = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 200;
+      const items = await listFeedbacksFromSupabase(Number.isFinite(rawLimit) ? rawLimit : 200);
+      return res.json({ ok: true, items });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Erreur lecture feedbacks Supabase.' });
+    }
+  });
+
+  app.patch('/api/admin/feedbacks/:id', adminGuard, async (req, res) => {
+    try {
+      const feedbackId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const { status, adminNote } = req.body || {};
+      if (status !== 'new' && status !== 'reviewed' && status !== 'resolved') {
+        return res.status(400).json({ error: 'Statut invalide (new, reviewed ou resolved requis).' });
+      }
+      const item = await updateFeedbackInSupabase(feedbackId, {
+        status,
+        adminNote: typeof adminNote === 'string' ? adminNote : '',
+      });
+      return res.json({ ok: true, item });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Impossible de mettre à jour ce feedback.' });
+    }
+  });
+
+  app.delete('/api/admin/feedbacks/:id', adminGuard, async (req, res) => {
+    try {
+      const feedbackId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      await deleteFeedbackFromSupabase(feedbackId);
+      return res.json({ ok: true });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Impossible de supprimer ce feedback.' });
     }
   });
 

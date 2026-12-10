@@ -23,6 +23,11 @@ import {
 } from './src/server/llmProviders';
 import { getIdentitySnapshot } from './src/server/identityService';
 import {
+  checkSupabaseFeedbackStatus,
+  insertFeedbackToSupabase,
+  SUPABASE_FEEDBACKS_SQL,
+} from './src/server/supabaseFeedback';
+import {
   DATA_DIR,
   MEMORY_FILE,
   NOTES_FILE,
@@ -220,7 +225,7 @@ app.get('/health', (_req, res) => {
   return res.json({ ok: true });
 });
 
-// === 4c-bis. RELAIS TELEGRAM DES FEEDBACKS UTILISATEURS ===
+// === 4c-bis. ENREGISTREMENT SUPABASE + RELAIS TELEGRAM DES FEEDBACKS UTILISATEURS ===
 app.post('/api/feedback', async (req, res) => {
   if (!checkFeedbackRateLimit(req)) {
     return res.status(429).json({ error: 'Trop de retours envoyés, réessayez dans une minute.' });
@@ -238,67 +243,106 @@ app.post('/api/feedback', async (req, res) => {
       : '';
 
   const comment = sanitizeText(body.comment, 1000);
-  const userPrompt = sanitizeText(body.userPrompt, 500);
-  const assistantResponse = sanitizeText(body.assistantResponse, 800);
-  const platform = body.platform === 'android' ? 'Android APK' : 'Web';
-  const model = sanitizeText(body.model, 100);
+  const userPrompt = sanitizeText(body.userPrompt, 800);
+  const assistantResponse = sanitizeText(body.assistantResponse, 2500);
+  const platformLabel = body.platform === 'android' ? 'Android APK' : 'Web';
+  const platformValue = body.platform === 'android' ? 'android' : 'web';
+  const model = sanitizeText(body.model, 120);
 
-  if (!TELEGRAM_BOT_TOKEN || TELEGRAM_ALLOWED_CHAT_IDS.size === 0) {
-    return res.json({ ok: true, telegramSent: false });
-  }
+  const supabasePromise = insertFeedbackToSupabase({
+    rating,
+    comment,
+    userPrompt,
+    assistantResponse,
+    messageId: body.messageId,
+    platform: platformValue,
+    model,
+  });
 
-  const headerLine =
-    rating === 'up'
-      ? '👍 NOUVEAU FEEDBACK POSITIF — XHYBRIS Nova'
-      : '👎 RETOUR À AMÉLIORER — XHYBRIS Nova';
-
-  const parts = [
-    headerLine,
-    `📱 Plateforme : ${platform}${model ? ` • Modèle : ${model}` : ''}`,
-  ];
-  if (comment) {
-    parts.push(`💬 Commentaire : ${comment}`);
-  }
-  if (userPrompt) {
-    parts.push(`❓ Question : ${userPrompt}`);
-  }
-  if (assistantResponse) {
-    parts.push(`🤖 Réponse : ${assistantResponse}`);
-  }
-
-  const messageText = parts.join('\n\n').slice(0, 3900);
-  let sentCount = 0;
-
-  for (const chatId of TELEGRAM_ALLOWED_CHAT_IDS) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
-      const tgRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: messageText,
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      const tgJson: any = await tgRes.json().catch(() => null);
-      if (tgRes.ok && tgJson?.ok) {
-        sentCount += 1;
-      }
-    } catch {
-      // Échec silencieux pour ne jamais bloquer le retour utilisateur
+  const telegramPromise = (async (): Promise<boolean> => {
+    if (!TELEGRAM_BOT_TOKEN || TELEGRAM_ALLOWED_CHAT_IDS.size === 0) {
+      return false;
     }
+
+    const headerLine =
+      rating === 'up'
+        ? '👍 NOUVEAU FEEDBACK POSITIF — XHYBRIS Nova'
+        : '👎 RETOUR À AMÉLIORER — XHYBRIS Nova';
+
+    const parts = [
+      headerLine,
+      `📱 Plateforme : ${platformLabel}${model ? ` • Modèle : ${model}` : ''}`,
+    ];
+    if (comment) {
+      parts.push(`💬 Commentaire : ${comment}`);
+    }
+    if (userPrompt) {
+      parts.push(`❓ Question : ${userPrompt.slice(0, 500)}`);
+    }
+    if (assistantResponse) {
+      parts.push(`🤖 Réponse : ${assistantResponse.slice(0, 800)}`);
+    }
+
+    const messageText = parts.join('\n\n').slice(0, 3900);
+    let sentCount = 0;
+
+    for (const chatId of TELEGRAM_ALLOWED_CHAT_IDS) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6000);
+        const tgRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: messageText,
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const tgJson: any = await tgRes.json().catch(() => null);
+        if (tgRes.ok && tgJson?.ok) {
+          sentCount += 1;
+        }
+      } catch {
+        // Échec silencieux pour ne jamais bloquer le retour utilisateur
+      }
+    }
+
+    return sentCount > 0;
+  })();
+
+  const [sbResult, tgResult] = await Promise.allSettled([supabasePromise, telegramPromise]);
+  const supabaseSaved = sbResult.status === 'fulfilled' && sbResult.value.saved;
+  const feedbackId =
+    sbResult.status === 'fulfilled' ? sbResult.value.id : `fb_${Date.now()}`;
+  const telegramSent = tgResult.status === 'fulfilled' && tgResult.value === true;
+
+  if (sbResult.status === 'fulfilled' && !sbResult.value.saved && sbResult.value.error) {
+    console.warn('[FEEDBACK] Supabase insert failed:', sbResult.value.error);
   }
 
-  return res.json({ ok: true, telegramSent: sentCount > 0 });
+  return res.json({
+    ok: supabaseSaved || telegramSent,
+    supabaseSaved,
+    telegramSent,
+    feedbackId,
+  });
 });
 
-app.get('/api/admin/feedback-status', requireAdmin, (_req, res) => {
+app.get('/api/admin/feedback-status', requireAdmin, async (_req, res) => {
+  const telegramConfigured = Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_ALLOWED_CHAT_IDS.size > 0);
+  const supabaseStatus = await checkSupabaseFeedbackStatus();
+
   return res.json({
-    configured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_ALLOWED_CHAT_IDS.size > 0),
+    configured: telegramConfigured,
     chatCount: TELEGRAM_ALLOWED_CHAT_IDS.size,
+    telegram: {
+      configured: telegramConfigured,
+      chatCount: TELEGRAM_ALLOWED_CHAT_IDS.size,
+    },
+    supabase: supabaseStatus,
+    setupSql: SUPABASE_FEEDBACKS_SQL,
   });
 });
 
