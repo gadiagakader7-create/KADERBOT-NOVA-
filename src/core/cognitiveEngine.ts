@@ -8,8 +8,14 @@ import {
   SynonymsStore,
 } from '../types/kaderbot';
 import {
-  createLocalProviderBundle,
+  getDefaultLocalProviderBundle,
 } from '../services/localProviders';
+import {
+  CachedMiniSearch,
+  normalizeSearchTerm,
+  searchRecordsWithScores,
+  type SearchRecord,
+} from '../services/miniSearch';
 import type { KnowledgeSnippet, LocalProviderBundle, MemorySnippet } from '../types/providers';
 
 type TransformersModule = typeof import('@xenova/transformers');
@@ -127,10 +133,146 @@ export function similariteCosinus(vecA: number[], vecB: number[]): number {
   return produit / (Math.sqrt(normeA) * Math.sqrt(normeB));
 }
 
+interface HybridMemoRecord extends SearchRecord {
+  sujet: string;
+}
+
+interface QaSearchRecord extends SearchRecord {
+  sujet: string;
+  entryIndex: number;
+}
+
+const hybridMemoSearchCache = new CachedMiniSearch<HybridMemoRecord>({
+  fields: ['title', 'text'],
+  storeFields: ['title', 'text'],
+  boost: { title: 3 },
+});
+let lastHybridMemoSig = '';
+let lastHybridMemoRecords: HybridMemoRecord[] = [];
+
+const fuzzyKeySearchCache = new CachedMiniSearch<SearchRecord>({
+  fields: ['title'],
+  storeFields: ['title'],
+  boost: { title: 3 },
+});
+let lastFuzzySig = '';
+let lastFuzzyRecords: SearchRecord[] = [];
+
+const qaSearchCache = new CachedMiniSearch<QaSearchRecord>({
+  fields: ['title', 'text'],
+  storeFields: ['title', 'text'],
+  boost: { title: 3 },
+});
+let lastQaSig = '';
+let lastQaRecords: QaSearchRecord[] = [];
+
+function getMemorySignatureAndHybridRecords(memoire: MemoryStore): {
+  signature: string;
+  records: HybridMemoRecord[];
+} {
+  let totalEntries = 0;
+  let totalTextLen = 0;
+  let keyLenSum = 0;
+  const entries = Object.entries(memoire);
+
+  for (let i = 0; i < entries.length; i++) {
+    const [sujet, list] = entries[i];
+    keyLenSum += sujet.length;
+    totalEntries += list.length;
+    for (let j = 0; j < list.length; j++) {
+      const item = list[j];
+      totalTextLen += (item.def?.length || 0) + (item.question_origine?.length || 0);
+    }
+  }
+
+  const firstKey = entries[0]?.[0] || '';
+  const lastKey = entries[entries.length - 1]?.[0] || '';
+  const signature = `${entries.length}:${totalEntries}:${totalTextLen}:${keyLenSum}:${firstKey}:${lastKey}`;
+
+  if (signature !== lastHybridMemoSig) {
+    lastHybridMemoSig = signature;
+    lastHybridMemoRecords = entries.map(([sujet, list]) => ({
+      id: sujet,
+      sujet,
+      title: sujet,
+      text: list
+        .map(item => `${item.def || ''} ${item.question_origine || ''} ${(item.mots_cles || []).join(' ')}`.trim())
+        .join(' '),
+    }));
+  }
+
+  return { signature, records: lastHybridMemoRecords };
+}
+
+function getFuzzyKeysAndRecords(
+  memoire: MemoryStore,
+  regles: RulesStore
+): { signature: string; records: SearchRecord[] } {
+  const mKeys = Object.keys(memoire);
+  const rKeys = Object.keys(regles);
+  const signature = `${mKeys.length}:${rKeys.length}:${mKeys[0] || ''}:${mKeys[mKeys.length - 1] || ''}:${rKeys[0] || ''}:${rKeys[rKeys.length - 1] || ''}`;
+
+  if (signature !== lastFuzzySig) {
+    const uniqueKeys = Array.from(new Set([...mKeys, ...rKeys]));
+    lastFuzzySig = `${signature}:${uniqueKeys.length}`;
+    lastFuzzyRecords = uniqueKeys.map(cle => ({
+      id: cle,
+      title: cle,
+      text: cle,
+    }));
+  }
+
+  return { signature: lastFuzzySig, records: lastFuzzyRecords };
+}
+
+function getQaRecords(memoire: MemoryStore): { signature: string; records: QaSearchRecord[] } {
+  let qaCount = 0;
+  let qaLenSum = 0;
+  const entries = Object.entries(memoire);
+
+  for (let i = 0; i < entries.length; i++) {
+    const [sujet, list] = entries[i];
+    for (let j = 0; j < list.length; j++) {
+      const item = list[j];
+      if (item.question_origine || item.type === 'question_reponse' || sujet.includes(' ')) {
+        qaCount++;
+        qaLenSum += sujet.length + (item.question_origine?.length || 0) + (item.mots_cles?.length || 0);
+      }
+    }
+  }
+
+  const signature = `${qaCount}:${qaLenSum}`;
+  if (signature !== lastQaSig) {
+    lastQaSig = signature;
+    const records: QaSearchRecord[] = [];
+    for (const [sujet, list] of entries) {
+      list.forEach((entry, entryIndex) => {
+        const origQ = entry.question_origine || (entry.type === 'question_reponse' ? sujet : null);
+        if (!origQ && !sujet.includes(' ')) return;
+        const qSource = origQ || sujet;
+        const storedKeywords =
+          entry.mots_cles && entry.mots_cles.length > 0 ? entry.mots_cles : extraireMotsCles(qSource);
+        if (storedKeywords.length === 0) return;
+
+        records.push({
+          id: `${sujet}::${entryIndex}`,
+          sujet,
+          entryIndex,
+          title: qSource,
+          text: storedKeywords.join(' '),
+        });
+      });
+    }
+    lastQaRecords = records;
+  }
+
+  return { signature, records: lastQaRecords };
+}
+
 /**
  * Tâche 2 : Recherche Hybride optimisée pour les grandes bases de mémoire (12 000+ entrées).
- * 1. Filtrage rapide (Mots-clés) : Extrait les mots-clés de la question (sans accents, sans mots vides).
- *    Ne garde que les entrées de la mémoire dont la clé contient au moins un de ces mots (recherche includes).
+ * 1. Filtrage rapide via MiniSearch : Extrait les mots-clés de la question (sans accents, sans mots vides)
+ *    et interroge l'index MiniSearch unifié sur les sujets et définitions.
  *    Si le sous-ensemble filtré est vide, retourne null.
  * 2. Comparaison vectorielle : Calcule le vecteur de la question.
  *    Pour chaque entrée filtrée (qui a déjà son vecteur pré-calculé), calcule la similarité cosinus.
@@ -143,7 +285,7 @@ export async function rechercheHybride(
 ): Promise<{ sujet: string; entry: MemoryEntry; score: number } | null> {
   if (!question || !memoire || Object.keys(memoire).length === 0) return null;
 
-  // 1. Filtrage rapide (Mots-clés)
+  // 1. Filtrage rapide via MiniSearch (Mots-clés)
   const qClean = sansAccent(question.toLowerCase());
   let motsCles = extraireMotsCles(qClean);
 
@@ -160,17 +302,19 @@ export async function rechercheHybride(
     }
   }
 
-  // Ne garde que les entrées de la mémoire dont la clé contient au moins un de ces mots
-  const candidats: Array<{ sujet: string; entry: MemoryEntry }> = [];
-  const motsClesSansAccents = motsCles.map(m => sansAccent(m.toLowerCase()));
+  const { signature, records } = getMemorySignatureAndHybridRecords(memoire);
+  const miniResults = hybridMemoSearchCache.searchWithScores(
+    records,
+    signature,
+    motsCles.join(' '),
+    { limit: 30, boost: { title: 3 } }
+  );
 
-  for (const [sujet, entries] of Object.entries(memoire)) {
-    const sNorm = sansAccent(sujet.toLowerCase());
-    const match = motsClesSansAccents.some(mot => sNorm.includes(mot));
-    if (match) {
-      for (const entry of entries) {
-        candidats.push({ sujet, entry });
-      }
+  const candidats: Array<{ sujet: string; entry: MemoryEntry }> = [];
+  for (const { record } of miniResults) {
+    const entries = memoire[record.sujet] || [];
+    for (const entry of entries) {
+      candidats.push({ sujet: record.sujet, entry });
     }
   }
 
@@ -610,24 +754,31 @@ export function rechercherFlou(
   regles: RulesStore,
   seuil = 0.7
 ): string | null {
-  const motNorm = sansAccent(mot.toLowerCase().trim());
+  const motNorm = normalizeSearchTerm(mot);
   if (!motNorm) return null;
-  const keys = Array.from(new Set([...Object.keys(memoire), ...Object.keys(regles)]));
+
+  const { signature, records } = getFuzzyKeysAndRecords(memoire, regles);
+  if (records.length === 0) return null;
+
+  const miniCandidates = fuzzyKeySearchCache.searchWithScores(records, signature, motNorm, {
+    limit: 20,
+    prefix: true,
+    fuzzy: term => {
+      if (term.length <= 2) return 0;
+      if (term.length <= 5) return 1;
+      return Math.min(3, Math.max(1, Math.ceil(term.length * Math.max(0.2, 1 - seuil))));
+    },
+    boost: { title: 3 },
+  });
+
   let meilleur: string | null = null;
   let meilleurScore = 0.0;
 
-  // Les bonus maximum (+0.15 pour inclusion et +0.10 pour préfixe) permettent
-  // de calculer un plafond sûr avant d'allouer la matrice complète.
-  const scoreBaseMinimal = Math.max(0, seuil - 0.25);
-
-  for (const cle of keys) {
-    const normalise = sansAccent(cle.toLowerCase());
+  for (const { record } of miniCandidates) {
+    const cle = record.title;
+    const normalise = normalizeSearchTerm(cle);
     const maxLen = Math.max(motNorm.length, normalise.length);
-    const plafond = Math.floor(maxLen * (1 - scoreBaseMinimal));
-
-    // Une différence de longueur supérieure au plafond rend toute distance
-    // acceptable impossible, même avec les deux bonus.
-    if (Math.abs(motNorm.length - normalise.length) > plafond) continue;
+    const plafond = Math.floor(maxLen * (1 - Math.max(0, seuil - 0.25)));
 
     const distance = levenshteinPlafonnee(motNorm, normalise, plafond);
     if (distance > plafond) continue;
@@ -1273,46 +1424,54 @@ export function trouverQuestionReponse(
 
   if (qKeywords.length === 0) return null;
 
+  const { signature, records } = getQaRecords(memoire);
+  if (records.length === 0) return null;
+
+  const candidates = qaSearchCache.searchWithScores(
+    records,
+    signature,
+    qKeywords.join(' '),
+    { limit: 40, boost: { title: 3 } }
+  );
+
   let bestMatch: { sujet: string; entry: MemoryEntry; score: number } | null = null;
   let maxScore = 0;
 
-  for (const [sujet, entries] of Object.entries(memoire)) {
-    for (const entry of entries) {
-      const origQ = entry.question_origine || (entry.type === 'question_reponse' ? sujet : null);
-      if (!origQ && !sujet.includes(' ')) continue;
+  for (const { record } of candidates) {
+    const entry = memoire[record.sujet]?.[record.entryIndex];
+    if (!entry) continue;
 
-      const qSource = origQ || sujet;
-      const storedQNorm = normaliserQuestionCle(qSource);
-      const storedKeywords = entry.mots_cles && entry.mots_cles.length > 0
-        ? entry.mots_cles
-        : extraireMotsCles(qSource);
+    const origQ = entry.question_origine || (entry.type === 'question_reponse' ? record.sujet : null);
+    const qSource = origQ || record.sujet;
+    const storedQNorm = normaliserQuestionCle(qSource);
+    const storedKeywords =
+      entry.mots_cles && entry.mots_cles.length > 0 ? entry.mots_cles : extraireMotsCles(qSource);
 
-      if (storedKeywords.length === 0) continue;
+    if (storedKeywords.length === 0) continue;
 
-      if (qNorm === storedQNorm) {
-        return { sujet, entry, score: 1.0 };
-      }
+    if (qNorm === storedQNorm) {
+      return { sujet: record.sujet, entry, score: 1.0 };
+    }
 
-      const simText = similarite(qNorm, storedQNorm);
-      const intersection = storedKeywords.filter(k => qKeywords.includes(k));
+    const simText = similarite(qNorm, storedQNorm);
+    const intersection = storedKeywords.filter(k => qKeywords.includes(k));
 
-      if (storedKeywords.length >= 2) {
-        const recallStored = intersection.length / storedKeywords.length;
-        const precisionQ = intersection.length / qKeywords.length;
+    if (storedKeywords.length >= 2) {
+      const recallStored = intersection.length / storedKeywords.length;
+      const precisionQ = intersection.length / qKeywords.length;
 
-        if (intersection.length >= 2 && recallStored >= 0.70 && precisionQ >= 0.40) {
-          const score = (recallStored * 0.6) + (precisionQ * 0.2) + (simText * 0.2);
-          if (score > maxScore && score >= seuilSimilarite) {
-            maxScore = score;
-            bestMatch = { sujet, entry, score };
-          }
+      if (intersection.length >= 2 && recallStored >= 0.70 && precisionQ >= 0.40) {
+        const score = (recallStored * 0.6) + (precisionQ * 0.2) + (simText * 0.2);
+        if (score > maxScore && score >= seuilSimilarite) {
+          maxScore = score;
+          bestMatch = { sujet: record.sujet, entry, score };
         }
-      } else if (storedKeywords.length === 1 && qKeywords.length === 1) {
-        if (storedKeywords[0] === qKeywords[0] && simText >= 0.85) {
-          if (simText > maxScore && simText >= seuilSimilarite) {
-            maxScore = simText;
-            bestMatch = { sujet, entry, score: simText };
-          }
+      }
+    } else if (storedKeywords.length === 1 && qKeywords.length === 1) {
+      if (storedKeywords[0] === qKeywords[0] && simText >= 0.85) {
+        if (simText > maxScore && simText >= seuilSimilarite) {
+          maxScore = simText;
+          bestMatch = { sujet: record.sujet, entry, score: simText };
         }
       }
     }
@@ -1486,6 +1645,59 @@ export interface LocalSearchResult {
   memory: MemorySnippet[];
 }
 
+export interface CognitiveMemorySearchMatch {
+  sujet: string;
+  definitions: string[];
+  rules: GeneralRule[];
+  links: string[];
+  score: number;
+}
+
+/**
+ * Recherche interne unifiée dans la mémoire cognitive (concepts, règles, liens) via MiniSearch.
+ */
+export function chercherDansMemoire(
+  query: string,
+  memoire: MemoryStore,
+  regles: RulesStore,
+  liens: LinksStore,
+  limit = 10
+): CognitiveMemorySearchMatch[] {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  const subjects = Array.from(
+    new Set([...Object.keys(memoire), ...Object.keys(regles), ...Object.keys(liens)])
+  );
+  if (subjects.length === 0) return [];
+
+  const records = subjects.map(sujet => {
+    const defs = (memoire[sujet] || []).map(item => item.def);
+    const rules = (regles[sujet] || []).map(rule => `${rule.quant} ${rule.prop}`);
+    const links = liens[sujet] || [];
+    return {
+      id: sujet,
+      title: sujet,
+      text: [...defs, ...rules, ...links].join('\n'),
+      definitions: defs,
+      rulesList: regles[sujet] || [],
+      linksList: links,
+    };
+  });
+
+  return searchRecordsWithScores(records, cleanQuery, {
+    fields: ['title', 'text'],
+    limit,
+    boost: { title: 3 },
+  }).map(({ record, score }) => ({
+    sujet: record.title,
+    definitions: record.definitions,
+    rules: record.rulesList,
+    links: record.linksList,
+    score,
+  }));
+}
+
 /**
  * Point d'entrée de la recherche documentaire et mémoire en mode Local.
  * Les fournisseurs Cloud conservent leur propre recherche et génération API.
@@ -1496,7 +1708,7 @@ export async function rechercherFournisseursLocaux(
 ): Promise<LocalSearchResult> {
   if (!question.trim()) return { knowledge: [], memory: [] };
 
-  const providers = options.providers || createLocalProviderBundle();
+  const providers = options.providers || getDefaultLocalProviderBundle();
   const limit = options.limit ?? 5;
   const [knowledgeResult, memoryResult] = await Promise.allSettled([
     providers.knowledge.search(question, { limit }),

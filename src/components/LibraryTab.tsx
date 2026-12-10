@@ -108,7 +108,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     }
   };
 
-  const handleSearch = async (query: string) => {
+  const handleSearch = useCallback(async (query: string) => {
     setSearchQuery(query);
     if (!query.trim()) {
       setSearchResultIds(null);
@@ -116,7 +116,23 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     }
     const results = await searchProviderRef.current.search(query, { limit: 100 });
     setSearchResultIds(results.map(result => result.id));
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!searchQuery.trim()) return;
+    let cancelled = false;
+    searchProviderRef.current
+      .search(searchQuery, { limit: 100 })
+      .then(results => {
+        if (!cancelled) {
+          setSearchResultIds(results.map(result => result.id));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [docs, searchQuery]);
 
   const handleSaveRename = async (id: string) => {
     setErrorMsg(null);

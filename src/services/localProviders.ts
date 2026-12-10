@@ -1,6 +1,6 @@
 import { listDocs } from './libraryService';
 import { listNotes } from './personalMemory';
-import MiniSearch from 'minisearch';
+import { CachedMiniSearch, normalizeSearchTerm } from './miniSearch';
 import type { LibraryDoc, PersonalNote } from '../types/kaderbot';
 import type {
   KnowledgeProvider,
@@ -22,17 +22,9 @@ function now(): string {
   return new Date().toISOString();
 }
 
-function normalize(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
-
 function queryTerms(query: string): string[] {
   return Array.from(new Set(
-    normalize(query)
+    normalizeSearchTerm(query)
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
       .filter(term => term.length >= 2)
@@ -44,7 +36,7 @@ function makeSnippet(text: string, query: string, maxChars: number): string {
   if (clean.length <= maxChars) return clean;
 
   const terms = queryTerms(query);
-  const normalized = normalize(clean);
+  const normalized = normalizeSearchTerm(clean);
   const firstMatch = terms
     .map(term => normalized.indexOf(term))
     .filter(index => index >= 0)
@@ -68,34 +60,11 @@ function availableHealth(id: string): ProviderHealth {
 export class LocalLibraryProvider implements KnowledgeProvider {
   readonly id = 'local-library';
   readonly mode = 'local' as const;
-  private index: MiniSearch<LibraryDoc> | null = null;
-  private indexSignature = '';
-
-  private async getIndex(docs: LibraryDoc[]): Promise<MiniSearch<LibraryDoc>> {
-    const signature = docs
-      .map(doc => `${doc.id}:${doc.addedAt}:${doc.size}:${doc.text.length}`)
-      .sort()
-      .join('|');
-
-    if (this.index && this.indexSignature === signature) {
-      return this.index;
-    }
-
-    const index = new MiniSearch<LibraryDoc>({
-      fields: ['name', 'text'],
-      storeFields: ['name', 'text', 'type', 'addedAt', 'size'],
-      processTerm: term => normalize(term),
-      searchOptions: {
-        prefix: true,
-        fuzzy: 0.2,
-        boost: { name: 3 },
-      },
-    });
-    index.addAll(docs);
-    this.index = index;
-    this.indexSignature = signature;
-    return index;
-  }
+  private cachedSearch = new CachedMiniSearch<LibraryDoc>({
+    fields: ['name', 'text'],
+    storeFields: ['name', 'text', 'type', 'addedAt', 'size'],
+    boost: { name: 3 },
+  });
 
   async health(): Promise<ProviderHealth> {
     try {
@@ -115,55 +84,37 @@ export class LocalLibraryProvider implements KnowledgeProvider {
   async search(query: string, options: KnowledgeSearchOptions = {}): Promise<KnowledgeSnippet[]> {
     if (!query.trim()) return [];
     const docs = await listDocs();
-    const index = await this.getIndex(docs);
+    const signature = docs
+      .map(doc => `${doc.id}:${doc.name}:${doc.addedAt}:${doc.size}:${doc.text.length}`)
+      .sort()
+      .join('|');
     const maxChars = options.maxSnippetChars ?? DEFAULT_SNIPPET_CHARS;
     const limit = options.limit ?? DEFAULT_LIMIT;
 
-    return index.search(query, { prefix: true, fuzzy: 0.2 }).slice(0, limit).map(result => ({
-      id: String(result.id),
-      title: result.name,
-      text: makeSnippet(result.text, query, maxChars),
-      source: 'local_library',
-      score: result.score,
-      metadata: {
-        type: result.type,
-        addedAt: result.addedAt,
-      },
-    }));
+    return this.cachedSearch
+      .searchWithScores(docs, signature, query, { limit, boost: { name: 3 } })
+      .map(({ record, score }) => ({
+        id: record.id,
+        title: record.name,
+        text: makeSnippet(record.text, query, maxChars),
+        source: 'local_library',
+        score,
+        metadata: {
+          type: record.type,
+          addedAt: record.addedAt,
+        },
+      }));
   }
 }
 
 export class LocalMemoryProvider implements MemoryProvider {
   readonly id = 'local-memory';
   readonly mode = 'local' as const;
-  private index: MiniSearch<PersonalNote> | null = null;
-  private indexSignature = '';
-
-  private async getIndex(notes: PersonalNote[]): Promise<MiniSearch<PersonalNote>> {
-    const signature = notes
-      .map(note => `${note.id}:${note.createdAt}:${note.title.length}:${note.body.length}`)
-      .sort()
-      .join('|');
-
-    if (this.index && this.indexSignature === signature) {
-      return this.index;
-    }
-
-    const index = new MiniSearch<PersonalNote>({
-      fields: ['title', 'body'],
-      storeFields: ['title', 'body', 'source', 'createdAt'],
-      processTerm: term => normalize(term),
-      searchOptions: {
-        prefix: true,
-        fuzzy: 0.2,
-        boost: { title: 3 },
-      },
-    });
-    index.addAll(notes);
-    this.index = index;
-    this.indexSignature = signature;
-    return index;
-  }
+  private cachedSearch = new CachedMiniSearch<PersonalNote>({
+    fields: ['title', 'body'],
+    storeFields: ['title', 'body', 'source', 'createdAt'],
+    boost: { title: 3 },
+  });
 
   async health(): Promise<ProviderHealth> {
     try {
@@ -183,21 +134,26 @@ export class LocalMemoryProvider implements MemoryProvider {
   async search(query: string, options: MemorySearchOptions = {}): Promise<MemorySnippet[]> {
     if (!query.trim()) return [];
     const notes = await listNotes();
-    const index = await this.getIndex(notes);
+    const signature = notes
+      .map(note => `${note.id}:${note.createdAt}:${note.title.length}:${note.body.length}`)
+      .sort()
+      .join('|');
     const maxChars = options.maxSnippetChars ?? DEFAULT_SNIPPET_CHARS;
     const limit = options.limit ?? DEFAULT_LIMIT;
 
-    return index.search(query, { prefix: true, fuzzy: 0.2 }).slice(0, limit).map(result => ({
-      id: String(result.id),
-      title: result.title,
-      text: makeSnippet(result.body, query, maxChars),
-      source: 'note',
-      score: result.score,
-      metadata: {
-        sourceType: result.source,
-        createdAt: result.createdAt,
-      },
-    }));
+    return this.cachedSearch
+      .searchWithScores(notes, signature, query, { limit, boost: { title: 3 } })
+      .map(({ record, score }) => ({
+        id: record.id,
+        title: record.title,
+        text: makeSnippet(record.body, query, maxChars),
+        source: 'note',
+        score,
+        metadata: {
+          sourceType: record.source,
+          createdAt: record.createdAt,
+        },
+      }));
   }
 }
 
@@ -231,4 +187,13 @@ export function createLocalProviderBundle(): LocalProviderBundle {
     memory: new LocalMemoryProvider(),
     synthesizer: new PassthroughLocalSynthesizer(),
   };
+}
+
+let defaultBundle: LocalProviderBundle | null = null;
+
+export function getDefaultLocalProviderBundle(): LocalProviderBundle {
+  if (!defaultBundle) {
+    defaultBundle = createLocalProviderBundle();
+  }
+  return defaultBundle;
 }

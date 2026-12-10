@@ -53,6 +53,7 @@ import {
   resoudrePronomsAvecHistorique,
   evaluerCalculMath,
   construirePromptContextuelNova,
+  chercherDansMemoire,
   rechercherFournisseursLocaux,
   formaterResultatsLocaux,
 } from './core/cognitiveEngine';
@@ -1244,6 +1245,70 @@ export default function App() {
       addBotMessage(
         found ? `J'ai complètement oublié "${rest}".` : `Je ne connaissais pas "${rest}".`,
         { source: 'systeme' }
+      );
+      return;
+    }
+
+    if (msgLower.startsWith('chercher:')) {
+      const query = text.slice(text.indexOf(':') + 1).trim();
+      if (!query) {
+        addBotMessage('Format : chercher: mot-clé', { source: 'systeme' });
+        return;
+      }
+      const memoMatches = chercherDansMemoire(query, memoire, regles, liens, 6);
+      const localMatches = await rechercherFournisseursLocaux(query, { limit: 4 });
+      const parts: string[] = [];
+
+      if (memoMatches.length > 0) {
+        parts.push(
+          `**Mémoire cognitive**\n${memoMatches
+            .map(m => {
+              const firstDef = m.definitions[0];
+              const summary = firstDef || (m.rules[0] ? `${m.rules[0].quant} ${m.rules[0].prop}` : m.links.join(', '));
+              return `- **${m.sujet}**${summary ? ` : ${summary}` : ''}`;
+            })
+            .join('\n')}`
+        );
+      }
+
+      const localFormatted = formaterResultatsLocaux(localMatches);
+      if (localFormatted) {
+        parts.push(localFormatted);
+      }
+
+      addBotMessage(
+        parts.length > 0
+          ? parts.join('\n\n')
+          : `Aucun résultat interne trouvé pour « ${query} ».`,
+        { source: memoMatches.length > 0 ? 'local_memoire' : 'systeme' }
+      );
+      return;
+    }
+
+    if (msgLower.startsWith('proche:')) {
+      const query = text.slice(text.indexOf(':') + 1).trim();
+      if (!query) {
+        addBotMessage('Format : proche: mot', { source: 'systeme' });
+        return;
+      }
+      const bestMatch = rechercherFlou(query, memoire, regles, 0.55);
+      const nearby = chercherDansMemoire(query, memoire, regles, liens, 5);
+      if (!bestMatch && nearby.length === 0) {
+        addBotMessage(`Aucun concept proche trouvé pour « ${query} ».`, { source: 'systeme' });
+        return;
+      }
+
+      const subjects = Array.from(
+        new Set([...(bestMatch ? [bestMatch] : []), ...nearby.map(item => item.sujet)])
+      ).slice(0, 5);
+
+      const lines = subjects.map(s => {
+        const def = memoire[s]?.[0]?.def || (regles[s]?.[0] ? `${regles[s][0].quant} ${regles[s][0].prop}` : '');
+        return `- **${s}**${def ? ` : ${def}` : ''}`;
+      });
+      addBotMessage(
+        `Concepts proches pour « ${query} » :\n${lines.join('\n')}`,
+        { source: 'local_memoire', sujet: subjects[0] }
       );
       return;
     }

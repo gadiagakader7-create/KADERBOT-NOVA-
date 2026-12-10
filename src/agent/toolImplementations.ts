@@ -18,6 +18,7 @@ import {
   type TargetedPatchEdit,
 } from './selfModify';
 import { updateIdentitySection } from '../server/identityService';
+import { normalizeSearchTerm, searchRecords } from '../services/miniSearch';
 
 export type ToolImplementation = (args: Record<string, any>) => Promise<string>;
 
@@ -167,32 +168,56 @@ return {
   memo_lookup: async ({ sujet }: { sujet?: string }) => {
     if (!sujet?.trim()) return 'Sujet manquant pour memo_lookup.';
     const storage = readStorageFile();
-    const q = sujet.trim().toLowerCase();
+    const memoire: Record<string, any[]> = storage.memoire || {};
+    const liens: Record<string, string[]> = storage.liens || {};
+    const regles: Record<string, any[]> = storage.regles || {};
 
-    // 1. Chercher dans memoire
-    let directMatches: any[] = [];
-    if (storage.memoire[q]) {
-      directMatches = storage.memoire[q];
-    } else {
-      const matchingKey = Object.keys(storage.memoire).find(
-        k => k.toLowerCase() === q || k.toLowerCase().includes(q) || q.includes(k.toLowerCase())
-      );
-      if (matchingKey) {
-        directMatches = storage.memoire[matchingKey];
-      }
-    }
-
-    // 2. Chercher les liens
-    const links = storage.liens[q] || [];
-
-    // 3. Chercher les règles
-    const rules = storage.regles[q] || [];
-
-    if (directMatches.length === 0 && links.length === 0 && rules.length === 0) {
+    const allKeys = Array.from(
+      new Set([...Object.keys(memoire), ...Object.keys(liens), ...Object.keys(regles)])
+    );
+    if (allKeys.length === 0) {
       return `Aucune information trouvée dans la mémoire locale pour le sujet "${sujet}".`;
     }
 
-    let out = `Informations mémoire locale pour "${sujet}" :\n`;
+    const cleanSujet = sujet.trim();
+    const normQuery = normalizeSearchTerm(cleanSujet);
+    const exactKey = allKeys.find(k => normalizeSearchTerm(k) === normQuery);
+
+    const records = allKeys.map(key => ({
+      id: key,
+      title: key,
+      text: [
+        ...(memoire[key] || []).map((m: any) => m?.def || String(m)),
+        ...(liens[key] || []),
+        ...(regles[key] || []).map((r: any) => `${r.quant} ${r.prop}`),
+      ].join('\n'),
+    }));
+
+    let searchMatches = searchRecords(records, cleanSujet, {
+      fields: ['title', 'text'],
+      limit: 5,
+    });
+    if (!exactKey && searchMatches.length === 0) {
+      searchMatches = searchRecords(records, cleanSujet, {
+        fields: ['title', 'text'],
+        limit: 5,
+        fuzzy: term => (term.length >= 6 ? 0.3 : 0.2),
+      });
+    }
+
+    const primaryKey = exactKey || searchMatches[0]?.id;
+    if (!primaryKey) {
+      return `Aucune information trouvée dans la mémoire locale pour le sujet "${sujet}".`;
+    }
+
+    const directMatches = memoire[primaryKey] || [];
+    const links = liens[primaryKey] || [];
+    const rules = regles[primaryKey] || [];
+
+    let out =
+      primaryKey.toLowerCase() === cleanSujet.toLowerCase()
+        ? `Informations mémoire locale pour "${primaryKey}" :\n`
+        : `Informations mémoire locale pour "${primaryKey}" (recherche : "${cleanSujet}") :\n`;
     if (directMatches.length > 0) {
       out += directMatches.map((m: any, idx: number) => `- Définition/Fait [${idx + 1}] : ${m.def || m}`).join('\n') + '\n';
     }
@@ -202,15 +227,32 @@ return {
     if (rules.length > 0) {
       out += `- Règles logiques : ${rules.map((r: any) => `${r.quant} sont ${r.prop}`).join('; ')}\n`;
     }
+
+    const extraKeys = searchMatches
+      .map(m => m.id)
+      .filter(k => k !== primaryKey && (memoire[k]?.length || regles[k]?.length || liens[k]?.length))
+      .slice(0, 2);
+    if (!exactKey && extraKeys.length > 0) {
+      out += `- Autres sujets proches : ${extraKeys.join(', ')}\n`;
+    }
+
     return out.trim();
   },
 
   search_notes: async ({ query, limit = 10 }: { query?: string; limit?: number }) => {
     if (!query?.trim()) return 'Requête de notes vide.';
-    const q = query.trim().toLowerCase();
-    const notes = readJsonArray<KaderbotNote>(notesFile)
-      .filter(note => `${note.title} ${note.body} ${note.tags.join(' ')}`.toLowerCase().includes(q))
-      .slice(-(Math.min(Math.max(Number(limit) || 10, 1), 20)));
+    const maxResults = Math.min(Math.max(Number(limit) || 10, 1), 20);
+    const allNotes = readJsonArray<KaderbotNote>(notesFile);
+    const notes = searchRecords(
+      allNotes.map(note => ({
+        ...note,
+        id: note.id,
+        title: note.title,
+        text: `${note.body}\n${(note.tags || []).join(' ')}`,
+      })),
+      query,
+      { fields: ['title', 'text'], limit: maxResults }
+    );
     if (notes.length === 0) return `Aucune note trouvée pour « ${query.trim()} ».`;
     return notes
       .map(note => `- ${note.title}${note.tags.length ? ` [${note.tags.join(', ')}]` : ''}\n  ${note.body.slice(0, 500)} (id: ${note.id})`)
