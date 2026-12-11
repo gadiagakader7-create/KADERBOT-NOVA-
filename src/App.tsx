@@ -11,6 +11,7 @@ import {
   Lock,
   Fingerprint,
   MessageSquare,
+  Layers,
 } from 'lucide-react';
 
 import {
@@ -66,6 +67,7 @@ import { CodeWorkspaceTab } from './components/CodeWorkspaceTab';
 import { LibraryTab } from './components/LibraryTab';
 import { IdentityTab } from './components/IdentityTab';
 import { FeedbacksTab } from './components/FeedbacksTab';
+import { MemoryTab } from './components/MemoryTab';
 import { AttachSheet } from './components/AttachSheet';
 import { ActionMenuModal } from './components/ActionMenuModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -100,6 +102,13 @@ import {
   type LocalResourceDownloadProgress,
 } from './services/localResourceDownloader';
 import { getLocalResourceSnapshotWithStorage } from './services/localResourceManager';
+import {
+  buildLayeredMemoryContext,
+  deleteLocalMemoryRecord,
+  processTurnLayeredMemory,
+  syncLayeredMemoryWithSupabase,
+  upsertLongTermMemoryLocal,
+} from './services/layeredMemoryService';
 
 const LOCAL_LIBRARY_MANIFEST_URL = String(import.meta.env.VITE_XHYBRIS_LIBRARY_MANIFEST_URL || '').trim();
 
@@ -108,7 +117,7 @@ export default function App() {
   // Le paramètre ?admin=true ne suffit pas : le serveur doit valider ADMIN_TOKEN.
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'graph' | 'rules' | 'tools' | 'sessions' | 'workspace' | 'library' | 'identity' | 'feedbacks'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'graph' | 'rules' | 'tools' | 'sessions' | 'workspace' | 'library' | 'identity' | 'feedbacks' | 'memory'>('chat');
 
   // Configuration générale d'XHYBRIS Nova
   const NOVA_DEFAULT_SYSTEM_PROMPT =
@@ -228,6 +237,16 @@ export default function App() {
   // Vérification OTA silencieuse et non bloquante au démarrage (application mobile uniquement)
   useEffect(() => {
     void initOtaOnStartup('production');
+  }, []);
+
+  // Synchronisation initiale et au retour en ligne de la mémoire à 3 couches (Local IndexedDB ↔ Supabase)
+  useEffect(() => {
+    void syncLayeredMemoryWithSupabase();
+    const handleOnlineSync = () => {
+      void syncLayeredMemoryWithSupabase();
+    };
+    window.addEventListener('online', handleOnlineSync);
+    return () => window.removeEventListener('online', handleOnlineSync);
   }, []);
 
   useEffect(() => {
@@ -863,13 +882,33 @@ export default function App() {
         const title = typeof trace.args?.title === 'string' ? trace.args.title.trim() : '';
         const body = typeof trace.args?.body === 'string' ? trace.args.body.trim() : '';
         if (title && body) {
-          await addNote({ title, body, source: 'note' }).catch(() => {});
+          const saved = await addNote({ title, body, source: 'note' }).catch(() => null);
+          await upsertLongTermMemoryLocal({
+            id: saved?.id ? `ltm_legacy_${saved.id}` : undefined,
+            category: 'connaissance',
+            subject: title,
+            content: body,
+            importance: 4,
+            confidence: 0.95,
+            source: 'outil',
+            syncStatus: 'pending',
+          }).catch(() => {});
         }
       } else if (trace.tool === 'memo_store') {
         const title = typeof trace.args?.sujet === 'string' ? trace.args.sujet.trim() : '';
         const body = typeof trace.args?.definition === 'string' ? trace.args.definition.trim() : '';
         if (title && body) {
-          await addNote({ title, body, source: 'fait' }).catch(() => {});
+          const saved = await addNote({ title, body, source: 'fait' }).catch(() => null);
+          await upsertLongTermMemoryLocal({
+            id: saved?.id ? `ltm_legacy_${saved.id}` : undefined,
+            category: 'profil',
+            subject: title,
+            content: body,
+            importance: 4,
+            confidence: 0.95,
+            source: 'outil',
+            syncStatus: 'pending',
+          }).catch(() => {});
         }
       }
     }
@@ -1002,6 +1041,7 @@ export default function App() {
         } else {
           const target = notes[noteIndex - 1];
           await deleteNote(target.id);
+          await deleteLocalMemoryRecord('longTerm', `ltm_legacy_${target.id}`).catch(() => {});
           addBotMessage(`Note ${noteIndex} supprimée : « ${target.title} ».`, { source: 'systeme' });
         }
       } catch {
@@ -1010,12 +1050,20 @@ export default function App() {
       return;
     }
 
-    // Contexte personnel persistant (IndexedDB)
+    // Contexte personnel & mémoire cognitive à 3 couches (Travail + Épisodique + Long terme)
     let personalContextBlock = '';
     try {
-      const rawPersonalContext = await buildPersonalContext(3000);
-      if (rawPersonalContext) {
-        personalContextBlock = `[CONTEXTE PERSONNEL DE L'UTILISATEUR — CONCERNE L'UTILISATEUR, PAS L'IDENTITÉ DE L'ASSISTANT]\n${rawPersonalContext}\n[FIN CONTEXTE]`;
+      const [layeredContext, rawPersonalContext] = await Promise.all([
+        buildLayeredMemoryContext({
+          query: text,
+          threadId: currentThreadId,
+          maxChars: 4200,
+        }),
+        buildPersonalContext(1500),
+      ]);
+      const parts = [layeredContext, rawPersonalContext].filter(Boolean);
+      if (parts.length > 0) {
+        personalContextBlock = `[CONTEXTE PERSONNEL & MÉMOIRE À 3 COUCHES — CONCERNE L'UTILISATEUR, PAS L'IDENTITÉ DE L'ASSISTANT]\n${parts.join('\n\n')}\n[FIN CONTEXTE]`;
       }
     } catch {
       personalContextBlock = '';
@@ -1779,6 +1827,22 @@ export default function App() {
       addBotMessage(responseText, metaPayload);
       setGroqLog(prev => [{ q: text, r: responseText, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 20)]);
 
+      // Mise à jour asynchrone de la mémoire à 3 couches (Travail + Épisodique + Long terme) + sync Supabase
+      if (!metaPayload.pendingAction) {
+        const activeThreadTitle =
+          threads.find(t => t.id === currentThreadId)?.title ||
+          (text.length > 42 ? `${text.slice(0, 42).trim()}...` : text);
+        void processTurnLayeredMemory({
+          threadId: currentThreadId || 'default',
+          threadTitle: activeThreadTitle,
+          userPrompt: text,
+          assistantResponse: responseText,
+          recentHistory: baseHistory.slice(-4),
+          messageCount: conversationMessages.length + 2,
+          skipRemoteExtract: isSelfIdentityQuestion || config.provider === 'local_only',
+        });
+      }
+
       // =========================================================================
       // ÉTAPE 4 : APPRENTISSAGE AUTOMATIQUE & CALCUL D'EMBEDDING LOCAL
       // =========================================================================
@@ -1880,6 +1944,15 @@ export default function App() {
           onClick: () => {
             setIsAdminDrawerOpen(false);
             setActiveTab('identity');
+          },
+        },
+        {
+          id: 'memory',
+          label: 'Mémoire',
+          icon: <Layers className="w-4 h-4" />,
+          onClick: () => {
+            setIsAdminDrawerOpen(false);
+            setActiveTab('memory');
           },
         },
         {
@@ -2099,6 +2172,10 @@ export default function App() {
 
         {activeTab === 'feedbacks' && isAdmin && (
           <FeedbacksTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
+        )}
+
+        {activeTab === 'memory' && isAdmin && (
+          <MemoryTab isAdmin={isAdmin} onBack={() => setActiveTab('chat')} />
         )}
         {!isAdmin && isLocalMoveInInfoOpen && (
           <div className="absolute inset-0 z-40 flex min-h-0 bg-[#050508]">

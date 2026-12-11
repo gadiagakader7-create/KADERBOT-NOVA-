@@ -12,6 +12,7 @@ import { classifyIntentWithRouter } from './src/agent/intentClassifier';
 import { registerHttpRoutes } from './src/server/httpRoutes';
 import { registerAdminRoutes } from './src/server/adminRoutes';
 import { registerFileRoutes } from './src/server/fileRoutes';
+import { registerMemoryRoutes } from './src/server/memoryRoutes';
 import { loadWorkspaceFromDisk } from './src/agent/codeWorkspace';
 import {
   callGeminiWithFallback,
@@ -74,6 +75,8 @@ const MOBILE_PUBLIC_EXACT_PATHS = new Set([
   '/health',
   '/api/mobile/update',
   '/api/feedback',
+  '/api/memory/layered/sync',
+  '/api/memory/layered/extract',
 ]);
 
 app.use((req, res, next) => {
@@ -209,6 +212,9 @@ registerAdminRoutes(app, {
 
 // === 4c. EXTRACTION DE DOCUMENTS (PUBLIQUE, SANS STOCKAGE) ===
 registerFileRoutes(app);
+
+// === 4c-ter. MÉMOIRE COGNITIVE À 3 COUCHES (LOCAL + SUPABASE) ===
+registerMemoryRoutes(app, { requireAdmin });
 
 // Rechargement des patches et résultats de tests persistés sur disque au démarrage
 const workspaceReload = loadWorkspaceFromDisk();

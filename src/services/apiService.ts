@@ -1,6 +1,12 @@
 import { Capacitor } from '@capacitor/core';
 import { MemoryStore, RulesStore, LinksStore, SynonymsStore, ToolExecutionTrace, PendingAgentAction } from '../types/kaderbot';
 import type { AgentProgressEvent } from '../types/agent';
+import type {
+  EpisodicMemoryRecord,
+  LongTermMemoryRecord,
+  SupabaseMemoryStatus,
+  WorkingMemoryRecord,
+} from '../types/memory';
 import { getMobileApiBaseUrl } from './otaService';
 
 export function resolveApiUrl(path: string): string {
@@ -746,6 +752,89 @@ export const apiService = {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.error || `Impossible de supprimer le feedback (${res.status}).`);
+    }
+  },
+
+  async getAdminLayeredMemory(profileKey = '*'): Promise<{
+    supabaseReady: boolean;
+    supabase: SupabaseMemoryStatus;
+    setupSql: string;
+    working: WorkingMemoryRecord[];
+    episodic: EpisodicMemoryRecord[];
+    longTerm: LongTermMemoryRecord[];
+    fetchedAt?: string;
+  }> {
+    const res = await adminFetch(
+      `/api/admin/memory/all?profileKey=${encodeURIComponent(profileKey)}`
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de charger la mémoire (${res.status}).`);
+    }
+    return {
+      supabaseReady: Boolean(data?.supabaseReady),
+      supabase: data?.supabase,
+      setupSql: typeof data?.setupSql === 'string' ? data.setupSql : '',
+      working: Array.isArray(data?.working) ? data.working : [],
+      episodic: Array.isArray(data?.episodic) ? data.episodic : [],
+      longTerm: Array.isArray(data?.longTerm) ? data.longTerm : [],
+      fetchedAt: typeof data?.fetchedAt === 'string' ? data.fetchedAt : undefined,
+    };
+  },
+
+  async saveAdminLongTermMemory(record: Partial<LongTermMemoryRecord>): Promise<LongTermMemoryRecord> {
+    const res = await adminFetch('/api/admin/memory/long-term', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible d'enregistrer ce souvenir (${res.status}).`);
+    }
+    return data.item as LongTermMemoryRecord;
+  },
+
+  async deleteAdminLongTermMemory(id: string): Promise<void> {
+    const res = await adminFetch(`/api/admin/memory/long-term/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de supprimer ce souvenir (${res.status}).`);
+    }
+  },
+
+  async saveAdminEpisodicMemory(record: Partial<EpisodicMemoryRecord>): Promise<EpisodicMemoryRecord> {
+    const res = await adminFetch('/api/admin/memory/episodic', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible d'enregistrer cet épisode (${res.status}).`);
+    }
+    return data.item as EpisodicMemoryRecord;
+  },
+
+  async deleteAdminEpisodicMemory(id: string): Promise<void> {
+    const res = await adminFetch(`/api/admin/memory/episodic/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de supprimer cet épisode (${res.status}).`);
+    }
+  },
+
+  async deleteAdminWorkingMemory(id: string): Promise<void> {
+    const res = await adminFetch(`/api/admin/memory/working/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Impossible de supprimer cette mémoire de travail (${res.status}).`);
     }
   },
 
