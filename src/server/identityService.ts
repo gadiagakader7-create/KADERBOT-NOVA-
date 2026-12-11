@@ -215,10 +215,21 @@ function saveSyncStateToDisk(): void {
   }
 }
 
-export function getGithubConfig(): { token: string; repo: string; branch: string; configured: boolean } {
+export function getGithubConfig(): {
+  token: string;
+  repo: string;
+  branch: string;
+  branchExplicit: boolean;
+  configured: boolean;
+} {
   const token = process.env.GITHUB_TOKEN?.trim() || '';
-  const repo = process.env.GITHUB_REPO?.trim() || '';
-  const branchRaw = process.env.GITHUB_BRANCH?.trim() || 'main';
+  const rawRepo = process.env.GITHUB_REPO?.trim() || '';
+  const repo = rawRepo
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+  const rawBranchEnv = process.env.GITHUB_BRANCH?.trim() || '';
+  const branchRaw = rawBranchEnv || 'main';
   const validRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo);
   const validBranch = /^[^\s~^:?*[\]\\]+$/.test(branchRaw) && !branchRaw.includes('..');
   const branch = validBranch ? branchRaw : 'main';
@@ -226,6 +237,7 @@ export function getGithubConfig(): { token: string; repo: string; branch: string
     token,
     repo,
     branch,
+    branchExplicit: Boolean(rawBranchEnv),
     configured: Boolean(token && validRepo && validBranch),
   };
 }
@@ -236,37 +248,174 @@ function buildGithubHeaders(token: string): Record<string, string> {
     Accept: 'application/vnd.github+json',
     'Content-Type': 'application/json',
     'User-Agent': 'xhybris-nova-identity-sync',
+    'X-GitHub-Api-Version': '2022-11-28',
   };
 }
 
-async function fetchGithubFileSha(cfg: { token: string; repo: string; branch: string }): Promise<{
-  found: boolean;
-  sha?: string;
-}> {
-  const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/src/identity/xhybris_identity.md`;
+async function githubFetchJson(
+  url: string,
+  token: string,
+  init: RequestInit = {},
+  timeoutMs = 5000
+): Promise<{ status: number; ok: boolean; data: any; headers: Headers }> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 4500);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${apiUrl}?ref=${encodeURIComponent(cfg.branch)}`, {
-      method: 'GET',
-      headers: buildGithubHeaders(cfg.token),
+    const res = await fetch(url, {
+      ...init,
+      headers: {
+        ...buildGithubHeaders(token),
+        ...(init.headers as Record<string, string> | undefined),
+      },
       signal: ctrl.signal,
     });
-    if (res.status === 404) {
-      return { found: false };
-    }
-    if (!res.ok) {
-      const errJson: any = await res.json().catch(() => null);
-      throw new Error(errJson?.message || `HTTP ${res.status}`);
-    }
     const data: any = await res.json().catch(() => null);
-    return {
-      found: true,
-      sha: typeof data?.sha === 'string' ? data.sha : undefined,
-    };
+    return { status: res.status, ok: res.ok, data, headers: res.headers };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function resolveGithubRepoAndBranch(cfg: {
+  token: string;
+  repo: string;
+  branch: string;
+  branchExplicit: boolean;
+}): Promise<{
+  ok: boolean;
+  effectiveBranch: string;
+  error?: string;
+}> {
+  const repoRes = await githubFetchJson(
+    `https://api.github.com/repos/${cfg.repo}`,
+    cfg.token
+  );
+
+  if (repoRes.status === 401) {
+    return {
+      ok: false,
+      effectiveBranch: cfg.branch,
+      error: 'GITHUB_TOKEN invalide ou expiré sur le serveur Render.',
+    };
+  }
+
+  if (repoRes.status === 404) {
+    const userRes = await githubFetchJson('https://api.github.com/user', cfg.token).catch(() => null);
+    if (userRes && userRes.status === 401) {
+      return {
+        ok: false,
+        effectiveBranch: cfg.branch,
+        error: 'GITHUB_TOKEN invalide ou expiré sur Render.',
+      };
+    }
+    const scopes = userRes?.headers?.get('x-oauth-scopes') || '';
+    const scopeHint = scopes
+      ? ` Scopes détectés sur le token : « ${scopes} » (le scope « repo » est requis pour un dépôt privé).`
+      : ' Vérifie que ce token (Fine-grained PAT) inclut bien ce dépôt privé avec « Contents: Read and write » (ou utilise un Classic PAT avec le scope « repo »).';
+    return {
+      ok: false,
+      effectiveBranch: cfg.branch,
+      error: `Dépôt GitHub « ${cfg.repo} » introuvable ou inaccessible avec ce GITHUB_TOKEN.${scopeHint}`,
+    };
+  }
+
+  if (!repoRes.ok) {
+    return {
+      ok: false,
+      effectiveBranch: cfg.branch,
+      error: repoRes.data?.message || `Erreur GitHub HTTP ${repoRes.status} sur le dépôt.`,
+    };
+  }
+
+  const defaultBranch =
+    typeof repoRes.data?.default_branch === 'string' && repoRes.data.default_branch.trim()
+      ? repoRes.data.default_branch.trim()
+      : cfg.branch;
+
+  if (repoRes.data?.permissions && repoRes.data.permissions.push === false) {
+    return {
+      ok: false,
+      effectiveBranch: cfg.branch,
+      error: `Permission d'écriture refusée sur « ${cfg.repo} » : le GITHUB_TOKEN n'a que la lecture. Active « Contents: Read and write » (ou le scope « repo »).`,
+    };
+  }
+
+  const branchCheck = await githubFetchJson(
+    `https://api.github.com/repos/${cfg.repo}/branches/${encodeURIComponent(cfg.branch)}`,
+    cfg.token
+  );
+
+  if (branchCheck.status === 404) {
+    if (!cfg.branchExplicit && defaultBranch !== cfg.branch) {
+      return { ok: true, effectiveBranch: defaultBranch };
+    }
+    return {
+      ok: false,
+      effectiveBranch: cfg.branch,
+      error: `Branche GitHub « ${cfg.branch} » introuvable sur « ${cfg.repo} » (branche par défaut du dépôt : « ${defaultBranch} »). Mets à jour GITHUB_BRANCH sur Render.`,
+    };
+  }
+
+  return { ok: true, effectiveBranch: cfg.branch };
+}
+
+async function fetchGithubFileSha(cfg: {
+  token: string;
+  repo: string;
+  branch: string;
+  branchExplicit?: boolean;
+}): Promise<{
+  found: boolean;
+  sha?: string;
+  effectiveBranch: string;
+  accessError?: string;
+}> {
+  const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/src/identity/xhybris_identity.md`;
+  const res = await githubFetchJson(
+    `${apiUrl}?ref=${encodeURIComponent(cfg.branch)}`,
+    cfg.token,
+    { method: 'GET' },
+    4500
+  );
+
+  if (res.status === 404) {
+    const diag = await resolveGithubRepoAndBranch({
+      token: cfg.token,
+      repo: cfg.repo,
+      branch: cfg.branch,
+      branchExplicit: Boolean(cfg.branchExplicit),
+    });
+    if (!diag.ok) {
+      return { found: false, effectiveBranch: cfg.branch, accessError: diag.error };
+    }
+    if (diag.effectiveBranch !== cfg.branch) {
+      const retry = await githubFetchJson(
+        `${apiUrl}?ref=${encodeURIComponent(diag.effectiveBranch)}`,
+        cfg.token,
+        { method: 'GET' },
+        4500
+      );
+      if (retry.ok) {
+        return {
+          found: true,
+          sha: typeof retry.data?.sha === 'string' ? retry.data.sha : undefined,
+          effectiveBranch: diag.effectiveBranch,
+        };
+      }
+      return { found: false, effectiveBranch: diag.effectiveBranch };
+    }
+    return { found: false, effectiveBranch: cfg.branch };
+  }
+
+  if (!res.ok) {
+    throw new Error(res.data?.message || `HTTP ${res.status}`);
+  }
+
+  return {
+    found: true,
+    sha: typeof res.data?.sha === 'string' ? res.data.sha : undefined,
+    effectiveBranch: cfg.branch,
+  };
 }
 
 async function pushIdentityToGithub(content: string, commitMessage: string): Promise<void> {
@@ -278,37 +427,49 @@ async function pushIdentityToGithub(content: string, commitMessage: string): Pro
   }
 
   const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/src/identity/xhybris_identity.md`;
-  const headers = buildGithubHeaders(cfg.token);
   const localSha = computeGitBlobSha(content);
 
   try {
     const remote = await fetchGithubFileSha(cfg);
+    if (remote.accessError) {
+      throw new Error(remote.accessError);
+    }
+    const targetBranch = remote.effectiveBranch || cfg.branch;
 
-    const putCtrl = new AbortController();
-    const putTimer = setTimeout(() => putCtrl.abort(), 7000);
-    let putRes: Response;
-    try {
-      putRes = await fetch(apiUrl, {
+    const putRes = await githubFetchJson(
+      apiUrl,
+      cfg.token,
+      {
         method: 'PUT',
-        headers,
         body: JSON.stringify({
           message: commitMessage,
           content: Buffer.from(content, 'utf-8').toString('base64'),
-          branch: cfg.branch,
+          branch: targetBranch,
           ...(remote.sha ? { sha: remote.sha } : {}),
         }),
-        signal: putCtrl.signal,
-      });
-    } finally {
-      clearTimeout(putTimer);
-    }
+      },
+      7500
+    );
 
     if (!putRes.ok) {
-      const errJson: any = await putRes.json().catch(() => null);
-      throw new Error(errJson?.message || `HTTP ${putRes.status}`);
+      if (putRes.status === 404 || putRes.status === 403) {
+        const diag = await resolveGithubRepoAndBranch({
+          token: cfg.token,
+          repo: cfg.repo,
+          branch: targetBranch,
+          branchExplicit: cfg.branchExplicit,
+        });
+        if (!diag.ok && diag.error) {
+          throw new Error(diag.error);
+        }
+        throw new Error(
+          `GitHub a refusé l'écriture (${putRes.status} ${putRes.data?.message || ''}). Vérifie que ton GITHUB_TOKEN a bien la permission en écriture « Contents: Read and write » (Fine-grained PAT) ou le scope « repo » (Classic PAT) sur « ${cfg.repo} ».`
+        );
+      }
+      throw new Error(putRes.data?.message || `HTTP ${putRes.status}`);
     }
 
-    const putData: any = await putRes.json().catch(() => null);
+    const putData = putRes.data;
     const now = new Date().toISOString();
     const newRemoteSha = typeof putData?.content?.sha === 'string' ? putData.content.sha : localSha;
     const rawCommitUrl = typeof putData?.commit?.html_url === 'string' ? putData.commit.html_url : undefined;
@@ -477,7 +638,7 @@ export async function getIdentitySnapshotWithRemoteCheck(): Promise<IdentitySnap
           remoteSha: undefined,
           lastCheckedAt: now,
           ok: false,
-          error: undefined,
+          error: remote.accessError,
         };
       }
       saveSyncStateToDisk();
