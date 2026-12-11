@@ -19,7 +19,7 @@ import {
   getIdentitySnapshotWithRemoteCheck,
   restoreIdentityBackup,
   saveFullIdentityContent,
-  syncIdentityToGithubManual,
+  syncIdentityToSupabaseManual,
 } from './identityService';
 import {
   deleteFeedbackFromSupabase,
@@ -291,10 +291,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
 
   app.post('/api/admin/identity/sync', adminGuard, async (_req, res) => {
     try {
-      const snapshot = await syncIdentityToGithubManual();
+      const snapshot = await syncIdentityToSupabaseManual();
       return res.json({ ok: true, ...snapshot });
     } catch (err: any) {
-      return res.status(400).json({ error: err?.message || 'Impossible de synchroniser vers GitHub.' });
+      return res.status(400).json({ error: err?.message || 'Impossible de synchroniser avec Supabase.' });
     }
   });
 

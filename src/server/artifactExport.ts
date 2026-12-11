@@ -90,13 +90,14 @@ const CURATED_FILES: CuratedFileSpec[] = [
   { relPath: 'scripts/generate_code_artifact.py', lang: 'python', desc: 'Script de génération des Artifacts AI Studio (Markdown complet + archive ZIP)' },
   { relPath: 'docs/local-resources-research.md', lang: 'markdown', desc: "Documentation d'architecture des ressources locales hors-ligne" },
   { relPath: 'src/server/httpRoutes.ts', lang: 'typescript', desc: 'Définition des endpoints REST (/api/agent, /api/chat, /api/memory, etc.)' },
-  { relPath: 'src/server/adminRoutes.ts', lang: 'typescript', desc: 'Routes Admin protégées (403) pour sandbox, self-modify, identité/sync GitHub, feedbacks Supabase et exports sécurisés' },
+  { relPath: 'src/server/adminRoutes.ts', lang: 'typescript', desc: 'Routes Admin protégées (403) pour sandbox, self-modify, identité/sync Supabase, feedbacks Supabase et exports sécurisés' },
   { relPath: 'src/server/artifactExport.ts', lang: 'typescript', desc: "Générateur serveur sécurisé des exports admin (archive ZIP et Markdown complet)" },
   { relPath: 'src/server/fileRoutes.ts', lang: 'typescript', desc: 'Route publique POST /api/files/extract (extraction texte PDF/DOCX/TXT/MD sans stockage)' },
   { relPath: 'src/server/storage.ts', lang: 'typescript', desc: 'Gestionnaire de persistance JSON (mémoire, logs, notes, quotas Brave)' },
   { relPath: 'src/server/webSearch.ts', lang: 'typescript', desc: 'Moteur de recherche Brave API et protection anti-SSRF' },
   { relPath: 'src/server/llmProviders.ts', lang: 'typescript', desc: 'Cascade de repli multi-fournisseurs (Groq, OpenRouter, Gemini)' },
-  { relPath: 'src/server/identityService.ts', lang: 'typescript', desc: "Service d'identité structurée (injection 12 000 car., SHA blob Git, vérification distante et sync GitHub manuelle)" },
+  { relPath: 'src/server/identityService.ts', lang: 'typescript', desc: "Service d'identité structurée (injection 12 000 car., SHA-256, hydratation au démarrage et sync Supabase)" },
+  { relPath: 'src/server/supabaseIdentity.ts', lang: 'typescript', desc: "Client PostgREST Supabase pour la table public.app_identity (lecture, upsert et schéma SQL)" },
   { relPath: 'src/server/supabaseFeedback.ts', lang: 'typescript', desc: 'Persistance des retours utilisateurs et statuts admin dans Supabase' },
   { relPath: 'src/server/supabaseMemory.ts', lang: 'typescript', desc: 'Persistance Supabase des 3 couches de mémoire (travail, épisodique, long terme)' },
   { relPath: 'src/server/memoryExtractor.ts', lang: 'typescript', desc: 'Extracteur intelligent de faits, épisodes et mises à jour de mémoire (LLM + heuristique)' },
@@ -343,7 +344,7 @@ export function buildCompleteMarkdownBuffer(projectRoot: string): {
   const header =
     `# Code Source Complet — XHYBRIS Nova (Architecture Modulaire)\n\n` +
     `Ce document rassemble l'intégralité du code source à jour de l'application **XHYBRIS Nova** (exporté de façon sécurisée depuis l'espace administrateur) :\n` +
-    `- **Identité & Sync GitHub / Render** : \`src/identity/xhybris_identity.md\`, \`identityService.ts\` (injection \`[IDENTITÉ]\` étendue à 12 000 caractères sur les sections 1 à 7, 9 et 10, SHA-1 Git blob et synchronisation manuelle \`POST /api/admin/identity/sync\`), \`identityQuery.ts\` et \`IdentityTab.tsx\`.\n` +
+    `- **Identité & Sync Supabase** : \`src/identity/xhybris_identity.md\`, \`supabaseIdentity.ts\` (table \`public.app_identity\`), \`identityService.ts\` (injection \`[IDENTITÉ]\` étendue à 12 000 caractères sur les sections 1 à 7, 9 et 10, hydratation au démarrage, SHA-256 et synchronisation manuelle \`POST /api/admin/identity/sync\`), \`identityQuery.ts\` et \`IdentityTab.tsx\`.\n` +
     `- **Feedbacks Supabase** : persistance complète dans Supabase (\`supabaseFeedback.ts\`), envoi via \`POST /api/feedback\` (\`feedbackService.ts\`), et gestion admin dans \`FeedbacksTab.tsx\`.\n` +
     `- **Moteur de recherche interne unifié (MiniSearch)** : \`miniSearch.ts\`, \`localProviders.ts\`, \`cognitiveEngine.ts\`, \`libraryService.ts\`, \`toolImplementations.ts\` et \`LibraryTab.tsx\`.\n` +
     `- **Ressources locales & Bibliothèque** : packs hors-ligne (\`localResourceManager.ts\`, \`localPackImporter.ts\`, \`localResourceDownloader.ts\`, \`LocalMoveIn.tsx\`), extraction TXT/MD/PDF/DOCX sans stockage serveur (\`fileRoutes.ts\`), persistance IndexedDB (\`kaderbot_library\`, 200 Mo max).\n` +

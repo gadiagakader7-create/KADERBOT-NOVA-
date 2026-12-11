@@ -6,6 +6,7 @@ import type { PendingAgentAction } from '../types/agent';
 import type { ModelRouterDeps } from '../agent/modelRouter';
 import { ADMIN_TOOLS, PUBLIC_TOOLS, TOOL_POLICIES } from '../agent/toolRegistry';
 import {
+  ensureIdentityHydratedOnBoot,
   getEffectiveAgentSystemPrompt,
   getEffectiveDefaultSystemPrompt,
 } from './identityService';
@@ -225,6 +226,7 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Prompt requis' });
     }
 
+    await ensureIdentityHydratedOnBoot();
     const effectiveSystemPrompt = getEffectiveDefaultSystemPrompt(systemPrompt);
     const formattedHistory = history
       .map((h: { role: string; content: string }) => `${h.role === 'user' ? 'Utilisateur' : 'XHYBRIS Nova'}: ${h.content}`)
@@ -584,6 +586,7 @@ app.post('/api/agent', async (req, res) => {
       );
     const intent = forceAdminAgent ? 'AGENT' : await classifyIntentWithRouter(prompt, history);
 
+    await ensureIdentityHydratedOnBoot();
     const basePrompt = systemPrompt || agentSystemPrompt;
     const effectiveSystemPrompt = getEffectiveAgentSystemPrompt(basePrompt, isAdminAuthenticated);
 
@@ -671,6 +674,7 @@ app.post('/api/agent/stream', async (req, res) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
   try {
+    await ensureIdentityHydratedOnBoot();
     const allowedTools = isAdminAuthenticated ? ADMIN_TOOLS : PUBLIC_TOOLS;
     const effectiveSystemPrompt = getEffectiveAgentSystemPrompt(systemPrompt || agentSystemPrompt, isAdminAuthenticated);
     send({ type: 'phase', phase: 'Démarre la boucle ReAct' });

@@ -1,0 +1,6 @@
+{
+  "tableReady": false,
+  "lastCheckedAt": "2026-12-11T19:56:53.860Z",
+  "ok": false,
+  "error": "SUPABASE_URL non configuré sur le serveur."
+}

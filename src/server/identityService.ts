@@ -2,6 +2,13 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { PROJECT_ROOT, DATA_DIR } from './storage';
+import {
+  checkSupabaseIdentityStatus,
+  fetchIdentityFromSupabase,
+  IDENTITY_SUPABASE_ROW_ID,
+  SUPABASE_IDENTITY_SQL,
+  upsertIdentityToSupabase,
+} from './supabaseIdentity';
 
 export interface IdentitySection {
   number: number;
@@ -10,18 +17,15 @@ export interface IdentitySection {
   content: string;
 }
 
-export interface GithubSyncStatus {
+export interface SupabaseIdentitySyncStatus {
   configured: boolean;
-  repo: string;
-  branch: string;
+  tableReady: boolean;
   inSync: boolean;
   localSha?: string;
   remoteSha?: string;
   lastCheckedAt?: string;
   lastSyncedAt?: string;
-  commitSha?: string;
-  commitUrl?: string;
-  ok?: boolean;
+  setupSql: string;
   error?: string;
 }
 
@@ -35,7 +39,7 @@ export interface IdentitySnapshot {
     primaryPath: string;
     mirrorPath: string;
     mirrorActive: boolean;
-    github: GithubSyncStatus;
+    supabase: SupabaseIdentitySyncStatus;
   };
 }
 
@@ -56,12 +60,11 @@ export const MAX_IDENTITY_CHARS = 20000;
 const INJECTION_SECTION_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7, 9, 10]);
 
 interface StoredSyncState {
-  syncedBlobSha?: string;
+  tableReady?: boolean;
+  syncedSha?: string;
   remoteSha?: string;
   lastSyncedAt?: string;
   lastCheckedAt?: string;
-  commitSha?: string;
-  commitUrl?: string;
   ok?: boolean;
   error?: string;
 }
@@ -73,6 +76,7 @@ let lastLoadedAt = new Date().toISOString();
 let lastLoadedRepoMtime = 0;
 let lastLoadedMirrorMtime = 0;
 let syncState: StoredSyncState = {};
+let bootHydrationPromise: Promise<void> | null = null;
 
 function ensureDirExists(filePath: string): void {
   const dir = path.dirname(filePath);
@@ -179,9 +183,31 @@ function writeMirrorFiles(content: string, previousContent?: string): void {
   }
 }
 
-export function computeGitBlobSha(content: string): string {
-  const buf = Buffer.from(content, 'utf-8');
-  return crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+function writeRepoAndMirrorFiles(content: string, backupContent?: string): void {
+  ensureDirExists(IDENTITY_REPO_FILE);
+  if (backupContent) {
+    fs.writeFileSync(IDENTITY_REPO_BACKUP_FILE, backupContent, 'utf-8');
+  }
+  fs.writeFileSync(IDENTITY_REPO_FILE, content, 'utf-8');
+  writeMirrorFiles(content, backupContent);
+}
+
+function readBackupFromDisk(): string {
+  if (fs.existsSync(IDENTITY_REPO_BACKUP_FILE)) {
+    try {
+      return fs.readFileSync(IDENTITY_REPO_BACKUP_FILE, 'utf-8');
+    } catch {}
+  }
+  if (fs.existsSync(IDENTITY_MIRROR_BACKUP_FILE)) {
+    try {
+      return fs.readFileSync(IDENTITY_MIRROR_BACKUP_FILE, 'utf-8');
+    } catch {}
+  }
+  return '';
+}
+
+export function computeIdentitySha(content: string): string {
+  return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
 function loadSyncStateFromDisk(): void {
@@ -190,12 +216,11 @@ function loadSyncStateFromDisk(): void {
       const raw = JSON.parse(fs.readFileSync(IDENTITY_SYNC_STATE_FILE, 'utf-8'));
       if (raw && typeof raw === 'object') {
         syncState = {
-          syncedBlobSha: typeof raw.syncedBlobSha === 'string' ? raw.syncedBlobSha : undefined,
+          tableReady: typeof raw.tableReady === 'boolean' ? raw.tableReady : undefined,
+          syncedSha: typeof raw.syncedSha === 'string' ? raw.syncedSha : undefined,
           remoteSha: typeof raw.remoteSha === 'string' ? raw.remoteSha : undefined,
           lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : undefined,
           lastCheckedAt: typeof raw.lastCheckedAt === 'string' ? raw.lastCheckedAt : undefined,
-          commitSha: typeof raw.commitSha === 'string' ? raw.commitSha : undefined,
-          commitUrl: typeof raw.commitUrl === 'string' ? raw.commitUrl : undefined,
           ok: typeof raw.ok === 'boolean' ? raw.ok : undefined,
           error: typeof raw.error === 'string' ? raw.error : undefined,
         };
@@ -211,294 +236,7 @@ function saveSyncStateToDisk(): void {
     ensureDirExists(IDENTITY_SYNC_STATE_FILE);
     fs.writeFileSync(IDENTITY_SYNC_STATE_FILE, JSON.stringify(syncState, null, 2), 'utf-8');
   } catch (err: any) {
-    console.warn('[IDENTITY] Impossible de sauvegarder l’état de sync GitHub :', err?.message || err);
-  }
-}
-
-export function getGithubConfig(): {
-  token: string;
-  repo: string;
-  branch: string;
-  branchExplicit: boolean;
-  configured: boolean;
-} {
-  const token = process.env.GITHUB_TOKEN?.trim() || '';
-  const rawRepo = process.env.GITHUB_REPO?.trim() || '';
-  const repo = rawRepo
-    .replace(/^https?:\/\/github\.com\//i, '')
-    .replace(/\.git$/i, '')
-    .replace(/^\/+|\/+$/g, '');
-  const rawBranchEnv = process.env.GITHUB_BRANCH?.trim() || '';
-  const branchRaw = rawBranchEnv || 'main';
-  const validRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo);
-  const validBranch = /^[^\s~^:?*[\]\\]+$/.test(branchRaw) && !branchRaw.includes('..');
-  const branch = validBranch ? branchRaw : 'main';
-  return {
-    token,
-    repo,
-    branch,
-    branchExplicit: Boolean(rawBranchEnv),
-    configured: Boolean(token && validRepo && validBranch),
-  };
-}
-
-function buildGithubHeaders(token: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token}`,
-    Accept: 'application/vnd.github+json',
-    'Content-Type': 'application/json',
-    'User-Agent': 'xhybris-nova-identity-sync',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
-}
-
-async function githubFetchJson(
-  url: string,
-  token: string,
-  init: RequestInit = {},
-  timeoutMs = 5000
-): Promise<{ status: number; ok: boolean; data: any; headers: Headers }> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      ...init,
-      headers: {
-        ...buildGithubHeaders(token),
-        ...(init.headers as Record<string, string> | undefined),
-      },
-      signal: ctrl.signal,
-    });
-    const data: any = await res.json().catch(() => null);
-    return { status: res.status, ok: res.ok, data, headers: res.headers };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function resolveGithubRepoAndBranch(cfg: {
-  token: string;
-  repo: string;
-  branch: string;
-  branchExplicit: boolean;
-}): Promise<{
-  ok: boolean;
-  effectiveBranch: string;
-  error?: string;
-}> {
-  const repoRes = await githubFetchJson(
-    `https://api.github.com/repos/${cfg.repo}`,
-    cfg.token
-  );
-
-  if (repoRes.status === 401) {
-    return {
-      ok: false,
-      effectiveBranch: cfg.branch,
-      error: 'GITHUB_TOKEN invalide ou expiré sur le serveur Render.',
-    };
-  }
-
-  if (repoRes.status === 404) {
-    const userRes = await githubFetchJson('https://api.github.com/user', cfg.token).catch(() => null);
-    if (userRes && userRes.status === 401) {
-      return {
-        ok: false,
-        effectiveBranch: cfg.branch,
-        error: 'GITHUB_TOKEN invalide ou expiré sur Render.',
-      };
-    }
-    const scopes = userRes?.headers?.get('x-oauth-scopes') || '';
-    const scopeHint = scopes
-      ? ` Scopes détectés sur le token : « ${scopes} » (le scope « repo » est requis pour un dépôt privé).`
-      : ' Vérifie que ce token (Fine-grained PAT) inclut bien ce dépôt privé avec « Contents: Read and write » (ou utilise un Classic PAT avec le scope « repo »).';
-    return {
-      ok: false,
-      effectiveBranch: cfg.branch,
-      error: `Dépôt GitHub « ${cfg.repo} » introuvable ou inaccessible avec ce GITHUB_TOKEN.${scopeHint}`,
-    };
-  }
-
-  if (!repoRes.ok) {
-    return {
-      ok: false,
-      effectiveBranch: cfg.branch,
-      error: repoRes.data?.message || `Erreur GitHub HTTP ${repoRes.status} sur le dépôt.`,
-    };
-  }
-
-  const defaultBranch =
-    typeof repoRes.data?.default_branch === 'string' && repoRes.data.default_branch.trim()
-      ? repoRes.data.default_branch.trim()
-      : cfg.branch;
-
-  if (repoRes.data?.permissions && repoRes.data.permissions.push === false) {
-    return {
-      ok: false,
-      effectiveBranch: cfg.branch,
-      error: `Permission d'écriture refusée sur « ${cfg.repo} » : le GITHUB_TOKEN n'a que la lecture. Active « Contents: Read and write » (ou le scope « repo »).`,
-    };
-  }
-
-  const branchCheck = await githubFetchJson(
-    `https://api.github.com/repos/${cfg.repo}/branches/${encodeURIComponent(cfg.branch)}`,
-    cfg.token
-  );
-
-  if (branchCheck.status === 404) {
-    if (!cfg.branchExplicit && defaultBranch !== cfg.branch) {
-      return { ok: true, effectiveBranch: defaultBranch };
-    }
-    return {
-      ok: false,
-      effectiveBranch: cfg.branch,
-      error: `Branche GitHub « ${cfg.branch} » introuvable sur « ${cfg.repo} » (branche par défaut du dépôt : « ${defaultBranch} »). Mets à jour GITHUB_BRANCH sur Render.`,
-    };
-  }
-
-  return { ok: true, effectiveBranch: cfg.branch };
-}
-
-async function fetchGithubFileSha(cfg: {
-  token: string;
-  repo: string;
-  branch: string;
-  branchExplicit?: boolean;
-}): Promise<{
-  found: boolean;
-  sha?: string;
-  effectiveBranch: string;
-  accessError?: string;
-}> {
-  const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/src/identity/xhybris_identity.md`;
-  const res = await githubFetchJson(
-    `${apiUrl}?ref=${encodeURIComponent(cfg.branch)}`,
-    cfg.token,
-    { method: 'GET' },
-    4500
-  );
-
-  if (res.status === 404) {
-    const diag = await resolveGithubRepoAndBranch({
-      token: cfg.token,
-      repo: cfg.repo,
-      branch: cfg.branch,
-      branchExplicit: Boolean(cfg.branchExplicit),
-    });
-    if (!diag.ok) {
-      return { found: false, effectiveBranch: cfg.branch, accessError: diag.error };
-    }
-    if (diag.effectiveBranch !== cfg.branch) {
-      const retry = await githubFetchJson(
-        `${apiUrl}?ref=${encodeURIComponent(diag.effectiveBranch)}`,
-        cfg.token,
-        { method: 'GET' },
-        4500
-      );
-      if (retry.ok) {
-        return {
-          found: true,
-          sha: typeof retry.data?.sha === 'string' ? retry.data.sha : undefined,
-          effectiveBranch: diag.effectiveBranch,
-        };
-      }
-      return { found: false, effectiveBranch: diag.effectiveBranch };
-    }
-    return { found: false, effectiveBranch: cfg.branch };
-  }
-
-  if (!res.ok) {
-    throw new Error(res.data?.message || `HTTP ${res.status}`);
-  }
-
-  return {
-    found: true,
-    sha: typeof res.data?.sha === 'string' ? res.data.sha : undefined,
-    effectiveBranch: cfg.branch,
-  };
-}
-
-async function pushIdentityToGithub(content: string, commitMessage: string): Promise<void> {
-  const cfg = getGithubConfig();
-  if (!cfg.configured) {
-    throw new Error(
-      'Synchronisation GitHub non configurée : définis GITHUB_TOKEN et GITHUB_REPO (ex: utilisateur/depot) sur le serveur Render.'
-    );
-  }
-
-  const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/src/identity/xhybris_identity.md`;
-  const localSha = computeGitBlobSha(content);
-
-  try {
-    const remote = await fetchGithubFileSha(cfg);
-    if (remote.accessError) {
-      throw new Error(remote.accessError);
-    }
-    const targetBranch = remote.effectiveBranch || cfg.branch;
-
-    const putRes = await githubFetchJson(
-      apiUrl,
-      cfg.token,
-      {
-        method: 'PUT',
-        body: JSON.stringify({
-          message: commitMessage,
-          content: Buffer.from(content, 'utf-8').toString('base64'),
-          branch: targetBranch,
-          ...(remote.sha ? { sha: remote.sha } : {}),
-        }),
-      },
-      7500
-    );
-
-    if (!putRes.ok) {
-      if (putRes.status === 404 || putRes.status === 403) {
-        const diag = await resolveGithubRepoAndBranch({
-          token: cfg.token,
-          repo: cfg.repo,
-          branch: targetBranch,
-          branchExplicit: cfg.branchExplicit,
-        });
-        if (!diag.ok && diag.error) {
-          throw new Error(diag.error);
-        }
-        throw new Error(
-          `GitHub a refusé l'écriture (${putRes.status} ${putRes.data?.message || ''}). Vérifie que ton GITHUB_TOKEN a bien la permission en écriture « Contents: Read and write » (Fine-grained PAT) ou le scope « repo » (Classic PAT) sur « ${cfg.repo} ».`
-        );
-      }
-      throw new Error(putRes.data?.message || `HTTP ${putRes.status}`);
-    }
-
-    const putData = putRes.data;
-    const now = new Date().toISOString();
-    const newRemoteSha = typeof putData?.content?.sha === 'string' ? putData.content.sha : localSha;
-    const rawCommitUrl = typeof putData?.commit?.html_url === 'string' ? putData.commit.html_url : undefined;
-    const safeCommitUrl = rawCommitUrl && rawCommitUrl.startsWith('https://github.com/') ? rawCommitUrl : undefined;
-
-    syncState = {
-      syncedBlobSha: localSha,
-      remoteSha: newRemoteSha,
-      lastSyncedAt: now,
-      lastCheckedAt: now,
-      commitSha: typeof putData?.commit?.sha === 'string' ? putData.commit.sha : undefined,
-      commitUrl: safeCommitUrl,
-      ok: true,
-      error: undefined,
-    };
-    saveSyncStateToDisk();
-  } catch (err: any) {
-    const errMsg = err?.name === 'AbortError'
-      ? "Délai d'attente GitHub dépassé."
-      : err?.message || 'Erreur synchronisation GitHub';
-    syncState = {
-      ...syncState,
-      lastCheckedAt: new Date().toISOString(),
-      ok: false,
-      error: errMsg,
-    };
-    saveSyncStateToDisk();
-    console.warn('[IDENTITY] Sync GitHub échouée :', errMsg);
-    throw new Error(errMsg);
+    console.warn('[IDENTITY] Impossible de sauvegarder l’état de sync Supabase :', err?.message || err);
   }
 }
 
@@ -526,7 +264,12 @@ export function loadIdentityFromDisk(): void {
   const mirrorValid = mirrorRaw ? !validateIdentityMarkdown(mirrorRaw) : false;
 
   let chosen = repoRaw;
-  if (mirrorValid && (!repoValid || getJournalEntryCount(mirrorRaw) > getJournalEntryCount(repoRaw) || (getJournalEntryCount(mirrorRaw) === getJournalEntryCount(repoRaw) && mirrorMtime > repoMtime))) {
+  if (
+    mirrorValid &&
+    (!repoValid ||
+      getJournalEntryCount(mirrorRaw) > getJournalEntryCount(repoRaw) ||
+      (getJournalEntryCount(mirrorRaw) === getJournalEntryCount(repoRaw) && mirrorMtime > repoMtime))
+  ) {
     chosen = mirrorRaw;
     if (chosen !== repoRaw) {
       try {
@@ -578,13 +321,122 @@ function hasBackupFile(): boolean {
   return fs.existsSync(IDENTITY_REPO_BACKUP_FILE) || fs.existsSync(IDENTITY_MIRROR_BACKUP_FILE);
 }
 
+async function pushIdentityToSupabase(
+  content: string,
+  backupContent?: string,
+  updatedBy = 'admin'
+): Promise<void> {
+  const status = await checkSupabaseIdentityStatus();
+  if (!status.ready) {
+    const errMsg = status.error || 'Table public.app_identity non prête dans Supabase.';
+    syncState = {
+      ...syncState,
+      tableReady: status.tableReady,
+      lastCheckedAt: new Date().toISOString(),
+      ok: false,
+      error: errMsg,
+    };
+    saveSyncStateToDisk();
+    throw new Error(errMsg);
+  }
+
+  const sha = computeIdentitySha(content);
+  const saved = await upsertIdentityToSupabase({
+    id: IDENTITY_SUPABASE_ROW_ID,
+    content,
+    backupContent: backupContent || undefined,
+    contentSha: sha,
+    updatedBy,
+  });
+
+  const now = new Date().toISOString();
+  syncState = {
+    tableReady: true,
+    syncedSha: saved.contentSha || sha,
+    remoteSha: saved.contentSha || sha,
+    lastSyncedAt: saved.updatedAt || now,
+    lastCheckedAt: now,
+    ok: true,
+    error: undefined,
+  };
+  saveSyncStateToDisk();
+}
+
+export async function initIdentityFromSupabase(): Promise<void> {
+  ensureIdentityLoaded();
+  try {
+    const status = await checkSupabaseIdentityStatus();
+    const now = new Date().toISOString();
+    if (!status.ready) {
+      syncState = {
+        ...syncState,
+        tableReady: status.tableReady,
+        lastCheckedAt: now,
+        ok: false,
+        error: status.error,
+      };
+      saveSyncStateToDisk();
+      return;
+    }
+
+    const fetched = await fetchIdentityFromSupabase(IDENTITY_SUPABASE_ROW_ID);
+    if (fetched.record && !validateIdentityMarkdown(fetched.record.content)) {
+      const remoteContent = fetched.record.content;
+      const remoteBackup = fetched.record.backupContent;
+      const remoteSha = fetched.record.contentSha || computeIdentitySha(remoteContent);
+
+      writeRepoAndMirrorFiles(remoteContent, remoteBackup);
+      loadIdentityFromDisk();
+
+      syncState = {
+        tableReady: true,
+        syncedSha: remoteSha,
+        remoteSha,
+        lastSyncedAt: fetched.record.updatedAt || now,
+        lastCheckedAt: now,
+        ok: true,
+        error: undefined,
+      };
+      saveSyncStateToDisk();
+      console.log('[IDENTITY] Identité chargée depuis Supabase (public.app_identity).');
+      return;
+    }
+
+    if (fetched.tableReady && !fetched.record && cachedRawContent) {
+      await pushIdentityToSupabase(cachedRawContent, readBackupFromDisk() || undefined, 'boot-seed');
+      console.log('[IDENTITY] Table app_identity initialisée avec le fichier local.');
+    }
+  } catch (err: any) {
+    console.warn('[IDENTITY] Hydratation Supabase ignorée au démarrage :', err?.message || err);
+  }
+}
+
+export async function ensureIdentityHydratedOnBoot(): Promise<void> {
+  if (!bootHydrationPromise) {
+    bootHydrationPromise = Promise.race([
+      initIdentityFromSupabase(),
+      new Promise<void>(resolve => setTimeout(resolve, 2500)),
+    ]);
+  }
+  await bootHydrationPromise;
+}
+
 export function getIdentitySnapshot(): IdentitySnapshot {
   ensureIdentityLoaded();
   const sec8 = cachedSections.find(s => s.number === 8);
-  const gh = getGithubConfig();
-  const localSha = cachedRawContent ? computeGitBlobSha(cachedRawContent) : '';
-  const knownSyncedSha = syncState.remoteSha || syncState.syncedBlobSha || '';
-  const inSync = Boolean(localSha && knownSyncedSha && localSha === knownSyncedSha);
+  const localSha = cachedRawContent ? computeIdentitySha(cachedRawContent) : '';
+  const knownSyncedSha = syncState.remoteSha || syncState.syncedSha || '';
+  const inSync = Boolean(
+    syncState.tableReady &&
+      syncState.ok !== false &&
+      localSha &&
+      knownSyncedSha &&
+      localSha === knownSyncedSha
+  );
+  const configured = Boolean(
+    process.env.SUPABASE_URL?.trim() &&
+      (process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())
+  );
 
   return {
     content: cachedRawContent,
@@ -596,18 +448,15 @@ export function getIdentitySnapshot(): IdentitySnapshot {
       primaryPath: 'src/identity/xhybris_identity.md',
       mirrorPath: IDENTITY_MIRROR_FILE,
       mirrorActive: fs.existsSync(IDENTITY_MIRROR_FILE),
-      github: {
-        configured: gh.configured,
-        repo: gh.configured ? gh.repo : '',
-        branch: gh.branch,
+      supabase: {
+        configured,
+        tableReady: Boolean(syncState.tableReady),
         inSync,
         localSha,
         remoteSha: syncState.remoteSha,
         lastCheckedAt: syncState.lastCheckedAt,
         lastSyncedAt: syncState.lastSyncedAt,
-        commitSha: syncState.commitSha,
-        commitUrl: syncState.commitUrl,
-        ok: inSync ? true : syncState.ok,
+        setupSql: SUPABASE_IDENTITY_SQL,
         error: inSync ? undefined : syncState.error,
       },
     },
@@ -616,58 +465,75 @@ export function getIdentitySnapshot(): IdentitySnapshot {
 
 export async function getIdentitySnapshotWithRemoteCheck(): Promise<IdentitySnapshot> {
   ensureIdentityLoaded();
-  const gh = getGithubConfig();
-  if (gh.configured && cachedRawContent) {
-    const localSha = computeGitBlobSha(cachedRawContent);
-    try {
-      const remote = await fetchGithubFileSha(gh);
-      const now = new Date().toISOString();
-      if (remote.found && remote.sha) {
-        const matches = remote.sha === localSha;
-        syncState = {
-          ...syncState,
-          remoteSha: remote.sha,
-          syncedBlobSha: matches ? localSha : syncState.syncedBlobSha,
-          lastCheckedAt: now,
-          ok: matches ? true : syncState.ok,
-          error: matches ? undefined : syncState.error,
-        };
-      } else {
-        syncState = {
-          ...syncState,
-          remoteSha: undefined,
-          lastCheckedAt: now,
-          ok: false,
-          error: remote.accessError,
-        };
-      }
-      saveSyncStateToDisk();
-    } catch (err: any) {
-      const errMsg = err?.name === 'AbortError'
-        ? 'Vérification GitHub expirée.'
-        : err?.message || 'Impossible de vérifier le statut GitHub.';
+  try {
+    const status = await checkSupabaseIdentityStatus();
+    const now = new Date().toISOString();
+
+    if (!status.ready) {
       syncState = {
         ...syncState,
-        lastCheckedAt: new Date().toISOString(),
+        tableReady: status.tableReady,
+        remoteSha: undefined,
+        lastCheckedAt: now,
         ok: false,
-        error: errMsg,
+        error: status.error,
       };
       saveSyncStateToDisk();
+      return getIdentitySnapshot();
     }
+
+    const fetched = await fetchIdentityFromSupabase(IDENTITY_SUPABASE_ROW_ID);
+    const localSha = cachedRawContent ? computeIdentitySha(cachedRawContent) : '';
+
+    if (fetched.record && !validateIdentityMarkdown(fetched.record.content)) {
+      const remoteSha = fetched.record.contentSha || computeIdentitySha(fetched.record.content);
+      // Si l'instance vient de redémarrer sur Render et que local diffère mais aucune modif locale non poussée n'est récente,
+      // on conserve local si syncedSha correspondait déjà avant modif locale, sinon on garde l'état exact pour l'UI.
+      const matches = Boolean(localSha && remoteSha === localSha);
+      syncState = {
+        ...syncState,
+        tableReady: true,
+        remoteSha,
+        syncedSha: matches ? localSha : syncState.syncedSha,
+        lastSyncedAt: fetched.record.updatedAt || syncState.lastSyncedAt,
+        lastCheckedAt: now,
+        ok: matches,
+        error: matches ? undefined : syncState.error,
+      };
+    } else {
+      syncState = {
+        ...syncState,
+        tableReady: fetched.tableReady,
+        remoteSha: undefined,
+        lastCheckedAt: now,
+        ok: false,
+        error: fetched.error,
+      };
+    }
+    saveSyncStateToDisk();
+  } catch (err: any) {
+    syncState = {
+      ...syncState,
+      lastCheckedAt: new Date().toISOString(),
+      ok: false,
+      error: err?.message || 'Impossible de vérifier Supabase.',
+    };
+    saveSyncStateToDisk();
   }
+
   return getIdentitySnapshot();
 }
 
-export async function syncIdentityToGithubManual(): Promise<IdentitySnapshot> {
+export async function syncIdentityToSupabaseManual(): Promise<IdentitySnapshot> {
   ensureIdentityLoaded();
   if (!cachedRawContent) {
     throw new Error("Aucun contenu d'identité disponible à synchroniser.");
   }
-  await pushIdentityToGithub(cachedRawContent, 'chore(identity): sync admin identity edits');
+  await pushIdentityToSupabase(cachedRawContent, readBackupFromDisk() || undefined, 'admin-sync');
   return getIdentitySnapshot();
 }
 
-async function persistIdentityContent(nextContent: string): Promise<IdentitySnapshot> {
+async function persistIdentityContent(nextContent: string, updatedBy = 'admin'): Promise<IdentitySnapshot> {
   const err = validateIdentityMarkdown(nextContent);
   if (err) {
     throw new Error(err);
@@ -676,24 +542,21 @@ async function persistIdentityContent(nextContent: string): Promise<IdentitySnap
   ensureIdentityLoaded();
   const previous = cachedRawContent;
 
-  ensureDirExists(IDENTITY_REPO_FILE);
-  if (previous) {
-    fs.writeFileSync(IDENTITY_REPO_BACKUP_FILE, previous, 'utf-8');
-  }
-  fs.writeFileSync(IDENTITY_REPO_FILE, nextContent, 'utf-8');
-  writeMirrorFiles(nextContent, previous || undefined);
-
+  writeRepoAndMirrorFiles(nextContent, previous || undefined);
   loadIdentityFromDisk();
 
-  // Marquer la modification locale comme non synchronisée tant que l'admin n'a pas poussé sur GitHub
-  const nextLocalSha = computeGitBlobSha(cachedRawContent);
-  const stillMatchesRemote = Boolean(syncState.remoteSha && syncState.remoteSha === nextLocalSha);
-  syncState = {
-    ...syncState,
-    ok: stillMatchesRemote ? true : false,
-    error: undefined,
-  };
-  saveSyncStateToDisk();
+  // Tentative de synchronisation immédiate vers Supabase pour persister même après redéploiement Render
+  try {
+    await pushIdentityToSupabase(cachedRawContent, previous || undefined, updatedBy);
+  } catch {
+    const nextLocalSha = computeIdentitySha(cachedRawContent);
+    const stillMatchesRemote = Boolean(syncState.remoteSha && syncState.remoteSha === nextLocalSha);
+    syncState = {
+      ...syncState,
+      ok: stillMatchesRemote,
+    };
+    saveSyncStateToDisk();
+  }
 
   return getIdentitySnapshot();
 }
@@ -754,7 +617,7 @@ export async function updateIdentitySection(
   );
 
   const nextMarkdown = reconstructIdentityMarkdown(cachedPreamble, withJournal);
-  const snapshot = await persistIdentityContent(nextMarkdown);
+  const snapshot = await persistIdentityContent(nextMarkdown, 'agent-tool');
 
   return {
     ok: true,
@@ -787,15 +650,17 @@ export async function saveFullIdentityContent(newContent: string): Promise<Ident
     }
   }
 
-  return await persistIdentityContent(finalContent);
+  return await persistIdentityContent(finalContent, 'admin-ui');
 }
 
 export async function restoreIdentityBackup(): Promise<IdentitySnapshot> {
-  let backupRaw = '';
-  if (fs.existsSync(IDENTITY_REPO_BACKUP_FILE)) {
-    backupRaw = fs.readFileSync(IDENTITY_REPO_BACKUP_FILE, 'utf-8');
-  } else if (fs.existsSync(IDENTITY_MIRROR_BACKUP_FILE)) {
-    backupRaw = fs.readFileSync(IDENTITY_MIRROR_BACKUP_FILE, 'utf-8');
+  let backupRaw = readBackupFromDisk();
+
+  if (!backupRaw) {
+    const remote = await fetchIdentityFromSupabase(IDENTITY_SUPABASE_ROW_ID).catch(() => null);
+    if (remote?.record?.backupContent) {
+      backupRaw = remote.record.backupContent;
+    }
   }
 
   if (!backupRaw) {
@@ -807,7 +672,7 @@ export async function restoreIdentityBackup(): Promise<IdentitySnapshot> {
     throw new Error(`Le backup d'identité est invalide : ${err}`);
   }
 
-  return await persistIdentityContent(backupRaw);
+  return await persistIdentityContent(backupRaw, 'admin-restore');
 }
 
 export function buildIdentityInjectionBlock(maxChars = 12000): string {
@@ -849,7 +714,6 @@ export function buildIdentityInjectionBlock(maxChars = 12000): string {
   let working = rawBlocks.map(b => ({ ...b, lines: [...b.lines] }));
   let body = renderBlocks(working);
 
-  // Étape 1 : si le total dépasse le budget, retirer le gras Markdown superflu
   if (body.length > bodyBudget) {
     working = working.map(b => ({
       ...b,
@@ -858,8 +722,6 @@ export function buildIdentityInjectionBlock(maxChars = 12000): string {
     body = renderBlocks(working);
   }
 
-  // Étape 2 : réduire progressivement les sections les plus longues depuis le milieu
-  // afin de préserver la première ligne et les ajouts récents en fin de section.
   while (body.length > bodyBudget) {
     let longestIdx = -1;
     let longestLen = 0;
@@ -878,7 +740,6 @@ export function buildIdentityInjectionBlock(maxChars = 12000): string {
     body = renderBlocks(working);
   }
 
-  // Étape 3 : si nécessaire, tronquer uniquement les lignes intermédiaires/anciennes les plus longues
   while (body.length > bodyBudget) {
     let longestIdx = -1;
     let longestLineLen = 40;

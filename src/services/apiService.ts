@@ -660,7 +660,7 @@ export const apiService = {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || `Impossible de synchroniser vers GitHub (${res.status}).`);
+      throw new Error(data.error || `Impossible de synchroniser avec Supabase (${res.status}).`);
     }
     return data;
   },
@@ -940,18 +940,15 @@ export interface IdentitySnapshotDto {
     primaryPath: string;
     mirrorPath: string;
     mirrorActive: boolean;
-    github: {
+    supabase: {
       configured: boolean;
-      repo: string;
-      branch: string;
+      tableReady: boolean;
       inSync: boolean;
       localSha?: string;
       remoteSha?: string;
       lastCheckedAt?: string;
       lastSyncedAt?: string;
-      commitSha?: string;
-      commitUrl?: string;
-      ok?: boolean;
+      setupSql: string;
       error?: string;
     };
   };

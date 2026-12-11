@@ -448,12 +448,12 @@ export default function App() {
   const modifiedIdentityTermsRef = useRef<Set<string>>(new Set());
 
   const handleIdentitySnapshotChange = useCallback((snapshot: IdentitySnapshotDto) => {
-    setIsIdentityOutOfSync(!snapshot.persistence?.github?.inSync);
+    setIsIdentityOutOfSync(!snapshot.persistence?.supabase?.inSync);
   }, []);
 
   const handleIdentityUpdated = useCallback(
     (previousSnapshot: IdentitySnapshotDto | null, nextSnapshot: IdentitySnapshotDto) => {
-      setIsIdentityOutOfSync(!nextSnapshot.persistence?.github?.inSync);
+      setIsIdentityOutOfSync(!nextSnapshot.persistence?.supabase?.inSync);
       lastIdentityUpdatedAtRef.current = Date.now();
 
       const addedTerms = extractModifiedIdentityTerms(previousSnapshot, nextSnapshot);
@@ -1940,7 +1940,7 @@ export default function App() {
           label: 'Identité',
           icon: <Fingerprint className="w-4 h-4" />,
           badgeDot: isIdentityOutOfSync,
-          badgeTitle: 'Modification non synchronisée avec GitHub',
+          badgeTitle: 'Modification non synchronisée avec Supabase',
           onClick: () => {
             setIsAdminDrawerOpen(false);
             setActiveTab('identity');

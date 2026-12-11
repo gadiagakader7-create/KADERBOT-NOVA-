@@ -22,7 +22,7 @@ import {
   resolveOpenRouterModel,
   DEFAULT_SYSTEM_PROMPT,
 } from './src/server/llmProviders';
-import { getIdentitySnapshot } from './src/server/identityService';
+import { getIdentitySnapshot, initIdentityFromSupabase } from './src/server/identityService';
 import {
   checkSupabaseFeedbackStatus,
   insertFeedbackToSupabase,
@@ -619,6 +619,7 @@ async function startServer() {
     console.log(
       `🚀 Serveur XHYBRIS Nova opérationnel sur http://localhost:${PORT} (${idSnap.sections.length} sections d'identité chargées)`
     );
+    void initIdentityFromSupabase();
   });
 }
 

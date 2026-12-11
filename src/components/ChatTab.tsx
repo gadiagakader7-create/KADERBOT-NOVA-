@@ -1546,8 +1546,8 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                   {item.badgeDot && (
                     <span
                       className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 shadow-[0_0_8px_rgba(244,63,94,0.85)] animate-pulse"
-                      title={item.badgeTitle || 'Modification non synchronisée avec GitHub'}
-                      aria-label={item.badgeTitle || 'Modification non synchronisée avec GitHub'}
+                      title={item.badgeTitle || 'Modification non synchronisée avec Supabase'}
+                      aria-label={item.badgeTitle || 'Modification non synchronisée avec Supabase'}
                     />
                   )}
                 </button>
