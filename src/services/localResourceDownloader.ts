@@ -54,7 +54,11 @@ export function resolveLibraryPackArchiveUrl(
 ): string {
   const archivePath = manifest.files?.archive;
   if (!archivePath) throw new Error('Le manifeste ne fournit pas le nom de l’archive.');
-  return new URL(archivePath, manifestUrl).toString();
+  const baseUrl = new URL(
+    manifestUrl,
+    typeof globalThis.location?.origin === 'string' ? globalThis.location.origin : 'http://localhost'
+  );
+  return new URL(archivePath, baseUrl).toString();
 }
 
 function getManifestId(manifest: RemoteLibraryPackManifest): string {
