@@ -36,23 +36,20 @@ export const LocalMoveInSheet: React.FC<LocalMoveInSheetProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-white">Emménagement de XHYBRIS Nova</h2>
-            {!isWorking ? (
+            {progress?.state === 'error' ? (
+              <div className="mt-2 space-y-1">
+                <p className="text-xs font-medium text-rose-300">Installation interrompue</p>
+                <p className="text-xs leading-relaxed text-gray-400">
+                  {progress.message || 'Une erreur est survenue pendant l’installation.'}
+                </p>
+              </div>
+            ) : !isWorking ? (
               <p className="mt-1 text-xs leading-relaxed text-gray-400">
                 XHYBRIS Nova a besoin d'environ 1 Go et d'une connexion stable ( Wi-Fi recommandé) pour emménager chez vous
               </p>
             ) : (
-              <div className="mt-2 space-y-2">
+              <div className="mt-2">
                 <p className="text-xs text-emerald-200">{progress?.message || 'Installation en cours…'}</p>
-                <div className="h-1.5 overflow-hidden rounded-full bg-gray-800">
-                  <div
-                    className="h-full rounded-full bg-emerald-400 transition-all duration-300"
-                    style={{
-                      width: progress?.totalBytes
-                        ? `${Math.min(100, (progress.downloadedBytes / progress.totalBytes) * 100)}%`
-                        : '35%',
-                    }}
-                  />
-                </div>
               </div>
             )}
           </div>

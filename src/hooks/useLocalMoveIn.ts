@@ -55,6 +55,7 @@ export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
 
   const authorizeLocalMoveIn = useCallback(async () => {
     if (!LOCAL_LIBRARY_MANIFEST_URL) return;
+    setLocalMoveInProgress({ state: 'manifest', downloadedBytes: 0, message: 'Récupération du manifeste…' });
     try {
       const manifest = await fetchLibraryPackManifest(LOCAL_LIBRARY_MANIFEST_URL);
       const archiveUrl = resolveLibraryPackArchiveUrl(LOCAL_LIBRARY_MANIFEST_URL, manifest);

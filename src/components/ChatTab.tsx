@@ -96,6 +96,30 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   };
 
   const hasActiveConversation = messages.length > 0 || Boolean(activeThreadId);
+  const isLocalMoveInActive = Boolean(
+    localMoveInProgress && !['installed', 'error'].includes(localMoveInProgress.state)
+  );
+  const localMoveInPercent = (() => {
+    if (!localMoveInProgress) return 0;
+    if (localMoveInProgress.state === 'manifest') return 3;
+    if (localMoveInProgress.state === 'checking') return 6;
+    if (localMoveInProgress.state === 'verifying') return 84;
+    if (localMoveInProgress.state === 'importing') return 94;
+    if (localMoveInProgress.state === 'downloading' && localMoveInProgress.totalBytes) {
+      return Math.min(80, 8 + (localMoveInProgress.downloadedBytes / localMoveInProgress.totalBytes) * 72);
+    }
+    return 35;
+  })();
+  const localMoveInLabel = (() => {
+    if (!localMoveInProgress || localMoveInProgress.state === 'installed') {
+      return `Session cognitive : ${activeSession === 'defaut' ? 'défaut' : activeSession}`;
+    }
+    if (localMoveInProgress.state === 'error') return 'Emménagement local : erreur';
+    if (localMoveInProgress.state === 'downloading') return `Téléchargement : ${Math.round(localMoveInPercent)}%`;
+    if (localMoveInProgress.state === 'importing') return 'Installation de la Librairie…';
+    if (localMoveInProgress.state === 'verifying') return 'Vérification de la Librairie…';
+    return localMoveInProgress.message || 'Préparation de l’emménagement…';
+  })();
 
   return (
     <div className={`flex-1 flex flex-col h-full min-h-0 relative overflow-hidden bg-[#050508] ${isAdmin ? 'cyber-bg' : 'public-bg'}`}>
@@ -112,9 +136,23 @@ export const ChatTab: React.FC<ChatTabProps> = ({
           </button>
 
           {/* Badge Session cognitive flottant */}
-          <div className="inline-flex items-center gap-2 min-w-0 px-3.5 py-2 rounded-2xl bg-[#121622]/85 border border-gray-800/80 text-[11px] sm:text-xs text-gray-300 font-mono shadow-lg shadow-black/40 backdrop-blur-md">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="truncate">Session cognitive : {activeSession === 'defaut' ? 'défaut' : activeSession}</span>
+          <div
+            className={`inline-flex items-center gap-2 min-w-0 px-3.5 py-2 rounded-2xl border text-[11px] sm:text-xs text-gray-300 font-mono shadow-lg shadow-black/40 backdrop-blur-md ${
+              localMoveInProgress?.state === 'error'
+                ? 'border-rose-500/40 bg-rose-950/30 text-rose-200'
+                : 'border-gray-800/80 bg-[#121622]/85'
+            }`}
+            style={isLocalMoveInActive ? {
+              backgroundImage: `linear-gradient(90deg, rgba(16, 185, 129, 0.35) ${localMoveInPercent}%, rgba(18, 22, 34, 0.88) ${localMoveInPercent}%)`,
+            } : undefined}
+            title={localMoveInProgress?.message || undefined}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              localMoveInProgress?.state === 'error'
+                ? 'bg-rose-400'
+                : 'bg-emerald-400'
+            } ${isLocalMoveInActive ? 'animate-pulse' : ''}`} />
+            <span className="truncate">{localMoveInLabel}</span>
           </div>
         </div>
 
