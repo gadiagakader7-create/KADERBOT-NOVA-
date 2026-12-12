@@ -141,3 +141,55 @@ export async function synthesizeSpeechWav(
     textLength: speechText.length,
   };
 }
+
+export interface AutoSpeakDirective {
+  enabled: boolean;
+  text?: string;
+  voice?: TtsVoiceName;
+}
+
+export function extractAutoSpeakFromTurn(
+  rawText: string,
+  toolTrace: Array<{ tool?: string; args?: any; status?: string }> = []
+): { cleanText: string; autoSpeak?: AutoSpeakDirective } {
+  const input = typeof rawText === 'string' ? rawText : '';
+  let taggedVoice: TtsVoiceName | undefined;
+  let hasTag = false;
+
+  const cleanText = input
+    .replace(/\[\[SPEAK(?::([A-Za-z]+))?\]\]/gi, (_match, v) => {
+      hasTag = true;
+      if (typeof v === 'string' && v.trim()) {
+        const candidate = v.trim();
+        if ((ALLOWED_TTS_VOICES as readonly string[]).includes(candidate)) {
+          taggedVoice = candidate as TtsVoiceName;
+        }
+      }
+      return '';
+    })
+    .trim();
+
+  const speakToolCall = [...(toolTrace || [])]
+    .reverse()
+    .find(t => t?.tool === 'speak_aloud' && t?.status === 'success' && typeof t?.args?.text === 'string');
+
+  if (!hasTag && !speakToolCall) {
+    return { cleanText };
+  }
+
+  const toolText = speakToolCall ? String(speakToolCall.args.text || '').trim() : '';
+  const rawToolVoice = speakToolCall?.args?.voice;
+  const toolVoice =
+    typeof rawToolVoice === 'string' && (ALLOWED_TTS_VOICES as readonly string[]).includes(rawToolVoice.trim())
+      ? (rawToolVoice.trim() as TtsVoiceName)
+      : undefined;
+
+  return {
+    cleanText,
+    autoSpeak: {
+      enabled: true,
+      text: toolText || cleanText,
+      voice: toolVoice || taggedVoice,
+    },
+  };
+}

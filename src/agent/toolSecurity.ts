@@ -58,6 +58,18 @@ export function validateToolArguments(tool: string, args: Record<string, unknown
     if (String(args.code).length > 50000) return 'Code trop volumineux.';
   }
 
+  if (tool === 'speak_aloud') {
+    if (!isNonEmptyString(args.text) || String(args.text).length > 4000) {
+      return 'Le texte à lire à voix haute doit contenir entre 1 et 4000 caractères.';
+    }
+    if (
+      args.voice !== undefined &&
+      !['Kore', 'Zephyr', 'Charon', 'Fenrir', 'Puck'].includes(String(args.voice).trim())
+    ) {
+      return 'Voix TTS invalide (attendu : Kore, Zephyr, Charon, Fenrir ou Puck).';
+    }
+  }
+
   if (tool === 'code_workspace') {
     if (!['list', 'read', 'write', 'delete'].includes(String(args.action))) return 'Action code_workspace invalide.';
     if (args.action !== 'list' && !isNonEmptyString(args.path)) return 'Chemin virtuel requis.';

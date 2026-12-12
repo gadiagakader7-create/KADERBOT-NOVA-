@@ -235,6 +235,29 @@ export const PUBLIC_TOOLS: AgentToolDefinition[] = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'speak_aloud',
+      description:
+        "Déclenche la lecture vocale neuronale (Gemini TTS) d'un texte à voix haute dans l'interface de l'utilisateur. À appeler UNIQUEMENT si l'utilisateur demande explicitement de parler, de lire à voix haute, de répondre en vocal ou en audio.",
+      parameters: {
+        type: 'object',
+        properties: {
+          text: {
+            type: 'string',
+            description: 'Le texte exact en français à prononcer à voix haute.',
+          },
+          voice: {
+            type: 'string',
+            enum: ['Kore', 'Zephyr', 'Charon', 'Fenrir', 'Puck'],
+            description: 'Voix optionnelle (omets ce champ pour utiliser la voix par défaut de l’utilisateur, Kore).',
+          },
+        },
+        required: ['text'],
+      },
+    },
+  },
 ];
 
 /**
@@ -355,6 +378,7 @@ export const TOOL_POLICIES: Record<string, ToolPolicy> = {
   list_events: { risk: 'safe', confirmation: false },
   ask_user: { risk: 'safe', confirmation: false },
   generate_code_for_canvas: { risk: 'safe', confirmation: false },
+  speak_aloud: { risk: 'safe', confirmation: false },
   memo_store: { risk: 'write', confirmation: false },
   link_concepts: { risk: 'write', confirmation: false },
   create_note: { risk: 'write', confirmation: false },

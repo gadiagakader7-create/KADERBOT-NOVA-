@@ -10,7 +10,7 @@ import {
   getEffectiveAgentSystemPrompt,
   getEffectiveDefaultSystemPrompt,
 } from './identityService';
-import { synthesizeSpeechWav } from './ttsService';
+import { extractAutoSpeakFromTurn, synthesizeSpeechWav } from './ttsService';
 
 type AgentActionLog = Record<string, unknown>;
 type KaderbotEvent = Record<string, unknown>;
@@ -74,6 +74,15 @@ export function registerHttpRoutes(app: Express, deps: HttpRouteDependencies): v
     toolImplementations,
     validateToolArguments,
   } = deps;
+
+  const finalizeSpeechPayload = <T extends { text?: string; toolTrace?: any[] }>(payload: T): T & { autoSpeak?: ReturnType<typeof extractAutoSpeakFromTurn>['autoSpeak'] } => {
+    const { cleanText, autoSpeak } = extractAutoSpeakFromTurn(payload.text || '', payload.toolTrace || []);
+    return {
+      ...payload,
+      text: cleanText,
+      ...(autoSpeak ? { autoSpeak } : {}),
+    };
+  };
 
 // 0. Gemini Connection Tester Endpoint (Uses process.env.GEMINI_API_KEY explicitly)
 app.post('/api/gemini/test', requireAdmin, async (req, res) => {
@@ -245,13 +254,15 @@ app.post('/api/chat', async (req, res) => {
       if (!serverOpenRouterKey) {
         console.warn('Pas de OPENROUTER_API_KEY sur le serveur, bascule transparente sur Gemini (GEMINI_API_KEY)');
         const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
-        return res.json({
-          text: geminiRes.text,
-          provider: 'gemini',
-          model: geminiRes.model,
-          isFallback: true,
-          fallbackReason: 'Aucune variable OPENROUTER_API_KEY configurée sur le serveur',
-        });
+        return res.json(
+          finalizeSpeechPayload({
+            text: geminiRes.text,
+            provider: 'gemini',
+            model: geminiRes.model,
+            isFallback: true,
+            fallbackReason: 'Aucune variable OPENROUTER_API_KEY configurée sur le serveur',
+          })
+        );
       }
 
       try {
@@ -262,17 +273,19 @@ app.post('/api/chat', async (req, res) => {
           openrouterModel,
           history
         );
-        return res.json({ text, provider: 'openrouter', model: actualModel });
+        return res.json(finalizeSpeechPayload({ text, provider: 'openrouter', model: actualModel }));
       } catch (openRouterErr: any) {
         console.warn(`OpenRouter indisponible (${openRouterErr.message}), bascule de secours sur Gemini...`);
         const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
-        return res.json({
-          text: geminiRes.text,
-          provider: 'gemini',
-          model: geminiRes.model,
-          isFallback: true,
-          fallbackReason: openRouterErr.message,
-        });
+        return res.json(
+          finalizeSpeechPayload({
+            text: geminiRes.text,
+            provider: 'gemini',
+            model: geminiRes.model,
+            isFallback: true,
+            fallbackReason: openRouterErr.message,
+          })
+        );
       }
     }
 
@@ -283,34 +296,38 @@ app.post('/api/chat', async (req, res) => {
       if (!serverGroqKey) {
         console.warn('Pas de GROQ_API_KEY sur le serveur, bascule transparente sur Gemini (GEMINI_API_KEY)');
         const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
-        return res.json({
-          text: geminiRes.text,
-          provider: 'gemini',
-          model: geminiRes.model,
-          isFallback: true,
-          fallbackReason: 'Aucune variable GROQ_API_KEY configurée sur le serveur',
-        });
+        return res.json(
+          finalizeSpeechPayload({
+            text: geminiRes.text,
+            provider: 'gemini',
+            model: geminiRes.model,
+            isFallback: true,
+            fallbackReason: 'Aucune variable GROQ_API_KEY configurée sur le serveur',
+          })
+        );
       }
 
       try {
         const { text, actualModel } = await callGroqWithFallback(prompt, effectiveSystemPrompt, serverGroqKey, groqModel, history);
-        return res.json({ text, provider: 'groq', model: actualModel });
+        return res.json(finalizeSpeechPayload({ text, provider: 'groq', model: actualModel }));
       } catch (groqErr: any) {
         console.warn(`Groq indisponible (${groqErr.message}), bascule de secours sur Gemini...`);
         const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
-        return res.json({
-          text: geminiRes.text,
-          provider: 'gemini',
-          model: geminiRes.model,
-          isFallback: true,
-          fallbackReason: groqErr.message,
-        });
+        return res.json(
+          finalizeSpeechPayload({
+            text: geminiRes.text,
+            provider: 'gemini',
+            model: geminiRes.model,
+            isFallback: true,
+            fallbackReason: groqErr.message,
+          })
+        );
       }
     }
 
     // C. Default: Gemini 3.8 Flash (Exclusively using process.env.GEMINI_API_KEY via ai client)
     const geminiRes = await callGeminiWithFallback(geminiChatPrompt, effectiveSystemPrompt);
-    return res.json({ text: geminiRes.text, provider: 'gemini', model: geminiRes.model });
+    return res.json(finalizeSpeechPayload({ text: geminiRes.text, provider: 'gemini', model: geminiRes.model }));
   } catch (error: any) {
     console.error('Erreur /api/chat:', error);
     return res.status(500).json({ error: error.message || 'Erreur serveur XHYBRIS Nova' });
@@ -605,14 +622,16 @@ app.post('/api/agent', async (req, res) => {
             history
           );
           if (chatRes.text && chatRes.text.trim()) {
-            return res.json({
-              text: chatRes.text.trim(),
-              provider: 'groq-chat',
-              model: chatRes.actualModel,
-              routedTo: 'chat',
-              toolTrace: [],
-              isFallback: false,
-            });
+            return res.json(
+              finalizeSpeechPayload({
+                text: chatRes.text.trim(),
+                provider: 'groq-chat',
+                model: chatRes.actualModel,
+                routedTo: 'chat',
+                toolTrace: [],
+                isFallback: false,
+              })
+            );
           }
         } catch (chatErr: any) {
           console.warn(`[ROUTER AGENT] Groq chat direct a échoué (${chatErr.message}), bascule sur Gemini...`);
@@ -626,15 +645,17 @@ app.post('/api/agent', async (req, res) => {
           .join('\n');
         const fullPrompt = `${effectiveSystemPrompt}\n\nHistorique récent:\n${formattedHistory}\n\nUtilisateur: ${prompt}\nXHYBRIS Nova:`;
         const geminiRes = await callGeminiWithFallback(fullPrompt, effectiveSystemPrompt);
-        return res.json({
-          text: geminiRes.text,
-          provider: 'gemini',
-          model: geminiRes.model,
-          routedTo: 'chat',
-          toolTrace: [],
-          isFallback: true,
-          fallbackReason: 'Groq indisponible pour le mode chat direct',
-        });
+        return res.json(
+          finalizeSpeechPayload({
+            text: geminiRes.text,
+            provider: 'gemini',
+            model: geminiRes.model,
+            routedTo: 'chat',
+            toolTrace: [],
+            isFallback: true,
+            fallbackReason: 'Groq indisponible pour le mode chat direct',
+          })
+        );
       } catch (geminiErr: any) {
         console.warn(`[ROUTER AGENT] Gemini chat direct a échoué (${geminiErr.message}), exécution de la boucle agent complète...`);
       }
@@ -642,10 +663,12 @@ app.post('/api/agent', async (req, res) => {
 
     // 2. Si intention AGENT (ou échec de CHAT) : Exécute la cascade agentique complète
     const agentResult = await runAgentLoop(prompt, history, modelRouterDeps, effectiveSystemPrompt, allowedTools);
-    return res.json({
-      ...agentResult,
-      routedTo: 'agent',
-    });
+    return res.json(
+      finalizeSpeechPayload({
+        ...agentResult,
+        routedTo: 'agent',
+      })
+    );
   } catch (err: any) {
     console.error('Erreur critique /api/agent (tous les maillons ont échoué):', err);
     return res.status(500).json({ error: err.message || 'Erreur interne de l’agent' });
@@ -689,7 +712,10 @@ app.post('/api/agent/stream', async (req, res) => {
       allowedTools,
       (event: any) => send(event)
     );
-    send({ type: 'final', response: { ...agentResult, routedTo: 'agent' } });
+    send({
+      type: 'final',
+      response: finalizeSpeechPayload({ ...agentResult, routedTo: 'agent' }),
+    });
     send({ type: 'complete' });
   } catch (err: any) {
     send({ type: 'error', error: err.message || 'Erreur interne de l’agent' });

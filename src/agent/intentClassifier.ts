@@ -84,7 +84,20 @@ export async function classifyIntentWithRouter(
     clean.includes('tes valeurs') ||
     clean.includes('tes crédits') ||
     clean.includes('tes credits') ||
-    clean.includes('update_identity')
+    clean.includes('update_identity') ||
+    clean.includes('voix haute') ||
+    clean.includes('en vocal') ||
+    clean.includes('en audio') ||
+    clean.includes('sortie audio') ||
+    clean.includes('synthèse vocale') ||
+    clean.includes('synthese vocale') ||
+    clean.includes('parle-moi') ||
+    clean.includes('parle moi') ||
+    clean.includes('lis-moi') ||
+    clean.includes('lis moi') ||
+    clean.includes('prononce') ||
+    clean.includes('speak_aloud') ||
+    /\btts\b/.test(clean)
   ) {
     return 'AGENT';
   }

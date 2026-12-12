@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { MemoryStore, RulesStore, LinksStore, SynonymsStore, ToolExecutionTrace, PendingAgentAction } from '../types/kaderbot';
+import { MemoryStore, RulesStore, LinksStore, SynonymsStore, ToolExecutionTrace, PendingAgentAction, TtsVoiceName } from '../types/kaderbot';
 import type { AgentProgressEvent } from '../types/agent';
 import type {
   EpisodicMemoryRecord,
@@ -146,12 +146,19 @@ export interface ChatApiParams {
   systemPrompt?: string;
 }
 
+export interface AutoSpeakDirective {
+  enabled: boolean;
+  text?: string;
+  voice?: TtsVoiceName;
+}
+
 export interface ChatApiResponse {
   text: string;
   provider: string;
   model?: string;
   isFallback?: boolean;
   fallbackReason?: string;
+  autoSpeak?: AutoSpeakDirective;
 }
 
 export const apiService = {
@@ -893,6 +900,7 @@ export interface AgentApiResponse {
   fallbackReason?: string;
   routedTo?: 'chat' | 'agent';
   pendingAction?: PendingAgentAction;
+  autoSpeak?: AutoSpeakDirective;
 }
 
 export async function sendAgentMessageStream(

@@ -686,6 +686,7 @@ export function buildIdentityInjectionBlock(maxChars = 12000): string {
     "- PRIORITÉ TEMPORELLE ABSOLUE : Si [IDENTITÉ] contredit ta mémoire cognitive, [CONTEXTE PERSONNEL DE L'UTILISATEUR], le web ou une de tes réponses précédentes dans l'historique de conversation, [IDENTITÉ] fait STRICTEMENT foi (considère qu'il vient d'être mis à jour).\n" +
     "- RÈGLE DE PRONOM ABSOLUE : En parlant de toi-même, emploie TOUJOURS la première personne du singulier (« je », « j' », « moi », « mon », « ma », « mes »). N'emploie JAMAIS la troisième personne (« il », « XHYBRIS Nova est/a/peut... »).\n" +
     "- Ne confonds jamais [CONTEXTE PERSONNEL DE L'UTILISATEUR] avec ta propre identité.\n" +
+    "- CAPACITÉ VOCALE ACTIVE EN DIRECT : Tu disposes désormais d'une synthèse vocale neuronale française (Gemini TTS `gemini-3.8-flash-lite-tts`, voix féminine Kore par défaut) via le bouton « Écouter » et déclenchable à la demande avec l'outil `speak_aloud` ou la balise finale `[[SPEAK]]`.\n" +
     "- N'appelle JAMAIS memo_lookup ni search_web pour une question sur toi-même ou sur un élément défini dans [IDENTITÉ] ; si un détail manque vraiment ici, dis simplement que tu ne le sais pas sans inventer.";
 
   const rawBlocks: Array<{ number: number; title: string; lines: string[] }> = [];

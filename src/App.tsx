@@ -24,6 +24,7 @@ import {
   RulesStore,
   SynonymsStore,
   ToolExecutionTrace,
+  TtsVoiceName,
 } from './types/kaderbot';
 import {
   SEED_MEMORY,
@@ -654,7 +655,11 @@ export default function App() {
   };
 
   // Ajout d'un message bot sans AUCUN affichage de chiffres, scores ou vecteurs
-  const addBotMessage = (text: string, meta?: ChatMessage['meta']) => {
+  const addBotMessage = (
+    text: string,
+    meta?: ChatMessage['meta'],
+    speechTrigger?: { text?: string; voice?: TtsVoiceName }
+  ) => {
     const cleanText = (text || '').trim() || 'Je suis à votre écoute.';
 
     const newMsg: ChatMessage = {
@@ -679,11 +684,13 @@ export default function App() {
       );
     }
 
-    if (config.soundEnabled) {
+    if (config.soundEnabled || Boolean(speechTrigger)) {
+      const spokenText = (speechTrigger?.text || '').trim() || cleanText;
+      const spokenVoice = speechTrigger?.voice || config.ttsVoice || DEFAULT_TTS_VOICE;
       void playTtsSpeech({
         messageId: newMsg.id,
-        text: cleanText,
-        voice: config.ttsVoice || DEFAULT_TTS_VOICE,
+        text: spokenText,
+        voice: spokenVoice,
         allowFallback: true,
         preferLocalOnly: config.provider === 'local_only',
       });
@@ -1188,7 +1195,11 @@ export default function App() {
           groqModel: config.groqModel || 'openai/gpt-oss-120b',
           systemPrompt: config.systemPrompt,
         });
-        addBotMessage(res.text, { source: res.provider === 'gemini' ? 'gemini' : 'groq' });
+        addBotMessage(
+          res.text,
+          { source: res.provider === 'gemini' ? 'gemini' : 'groq' },
+          res.autoSpeak?.enabled ? { text: res.autoSpeak.text, voice: res.autoSpeak.voice } : undefined
+        );
         setGroqLog(prev => [{ q, r: res.text, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 20)]);
         if (config.autoLearnFromLLM) {
           const learned = apprendreDeLLM(q, res.text, memoire, 'groq');
@@ -1737,6 +1748,7 @@ export default function App() {
       let responseText = '';
       let botSource: NonNullable<ChatMessage['meta']>['source'] = 'groq';
       let metaPayload: ChatMessage['meta'] = {};
+      let autoSpeakDirective: { text?: string; voice?: TtsVoiceName } | undefined;
 
       try {
         // 1. Appel prioritaire de l'Agent intelligent ReAct (/api/agent avec les 10 derniers messages)
@@ -1765,6 +1777,12 @@ export default function App() {
           await capturePersonalNotesFromTrace(agentRes.toolTrace);
         }
         responseText = (agentRes.text || agentRes.question || '').trim();
+        if (agentRes.autoSpeak?.enabled) {
+          autoSpeakDirective = {
+            text: agentRes.autoSpeak.text,
+            voice: agentRes.autoSpeak.voice,
+          };
+        }
 
         botSource =
           agentRes.provider === 'groq-agent'
@@ -1819,6 +1837,12 @@ export default function App() {
         });
 
         responseText = chatRes.text;
+        if (chatRes.autoSpeak?.enabled) {
+          autoSpeakDirective = {
+            text: chatRes.autoSpeak.text,
+            voice: chatRes.autoSpeak.voice,
+          };
+        }
         botSource =
           chatRes.provider === 'openrouter'
             ? 'openrouter'
@@ -1839,7 +1863,7 @@ export default function App() {
 
       // L'indicateur "Réflexion" disparaît dès que le bot s'apprête à afficher sa réponse finale
       setIsThinking(false);
-      addBotMessage(responseText, metaPayload);
+      addBotMessage(responseText, metaPayload, autoSpeakDirective);
       setGroqLog(prev => [{ q: text, r: responseText, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 20)]);
 
       // Mise à jour asynchrone de la mémoire à 3 couches (Travail + Épisodique + Long terme) + sync Supabase

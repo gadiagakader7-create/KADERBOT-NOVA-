@@ -18,6 +18,7 @@ import {
   type TargetedPatchEdit,
 } from './selfModify';
 import { updateIdentitySection } from '../server/identityService';
+import { resolveTtsVoice, sanitizeTextForSpeech } from '../server/ttsService';
 import { normalizeSearchTerm, searchRecords } from '../services/miniSearch';
 
 export type ToolImplementation = (args: Record<string, any>) => Promise<string>;
@@ -530,6 +531,15 @@ return {
     } catch (err: any) {
       return `Erreur update_identity : ${err?.message || 'Erreur inconnue'}`;
     }
+  },
+
+  speak_aloud: async ({ text, voice }: { text?: string; voice?: string }) => {
+    const cleaned = sanitizeTextForSpeech(String(text || ''));
+    if (!cleaned) {
+      return 'Erreur : aucun texte exploitable à lire à voix haute.';
+    }
+    const resolvedVoice = voice ? resolveTtsVoice(voice) : 'voix configurée par défaut (Kore)';
+    return `Lecture vocale neuronale (Gemini TTS) programmée dans l'interface avec la voix ${resolvedVoice}. Formule maintenant ta réponse écrite naturellement en français sans ajouter de balise technique.`;
   },
 };
 }
