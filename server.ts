@@ -4,25 +4,30 @@ import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { AGENT_TOOLS, TOOL_POLICIES } from './src/agent/toolRegistry';
-import { createToolImplementations } from './src/agent/toolImplementations';
-import { createPendingAction, validateToolArguments } from './src/agent/toolSecurity';
-import { runAgentLoop } from './src/agent/modelRouter';
-import { classifyIntentWithRouter } from './src/agent/intentClassifier';
-import { registerHttpRoutes } from './src/server/httpRoutes';
-import { registerAdminRoutes } from './src/server/adminRoutes';
-import { registerFileRoutes } from './src/server/fileRoutes';
-import { registerMemoryRoutes } from './src/server/memoryRoutes';
-import { loadWorkspaceFromDisk } from './src/agent/codeWorkspace';
 import {
+  AGENT_TOOLS,
+  TOOL_POLICIES,
+  createToolImplementations,
+  createPendingAction,
+  validateToolArguments,
+  runAgentLoop,
+  classifyIntentWithRouter,
+  loadWorkspaceFromDisk,
   callGeminiWithFallback,
   callGroqWithFallback,
   callOpenRouterWithFallback,
   resolveGroqModel,
   resolveOpenRouterModel,
-  DEFAULT_SYSTEM_PROMPT,
-} from './src/server/llmProviders';
-import { getIdentitySnapshot, initIdentityFromSupabase } from './src/server/identityService';
+  executeBraveSearch,
+  isUrlForbidden,
+} from './src/domains/action/server';
+import { DEFAULT_SYSTEM_PROMPT } from './src/server/llmProviders';
+import { registerHttpRoutes } from './src/server/httpRoutes';
+import { registerAdminRoutes } from './src/server/adminRoutes';
+import { registerFileRoutes } from './src/server/fileRoutes';
+import { registerMemoryRoutes } from './src/server/memoryRoutes';
+import { getIdentitySnapshot, initIdentityFromSupabase } from './src/domains/identity/server';
+import { AGENT_SYSTEM_PROMPT } from './src/domains/identity/systemPrompts';
 import {
   checkSupabaseFeedbackStatus,
   insertFeedbackToSupabase,
@@ -41,7 +46,6 @@ import {
   writeJsonArray,
   appendActionLog,
 } from './src/server/storage';
-import { executeBraveSearch, isUrlForbidden } from './src/server/webSearch';
 import { createAdminSecurity, createAgentRateLimiter } from './src/server/middleware';
 import type { PendingAgentAction } from './src/types/agent';
 
@@ -138,26 +142,7 @@ const TOOL_IMPLEMENTATIONS = createToolImplementations({
   telegramAllowedChatIds: TELEGRAM_ALLOWED_CHAT_IDS,
 });
 
-// === 3. BOUCLE AGENTIQUE & CASCSADE ===
-const AGENT_SYSTEM_PROMPT =
-  'Tu es XHYBRIS Nova, un agent cognitif d’élite doté d’outils de mémoire, de recherche et d’analyse.\n' +
-  'RÈGLES CRUCIALES DE COMPORTEMENT :\n' +
-  '(1) Si la question porte sur ta propre identité ou tout détail décrit dans [IDENTITÉ] (nom, surnom, créateur, origine, mission, personnalité, ton, langue, rôle, capacités, limites, architecture, histoire, versions, instructions, crédits, valeurs, devise ou règles), utilise EXCLUSIVEMENT le bloc [IDENTITÉ] : il est strictement prioritaire sur tout (y compris tes réponses antérieures dans l’historique) et tu ne dois JAMAIS appeler memo_lookup ou search_web pour cela. Pour les informations personnelles de l’utilisateur ou les notions générales locales, vérifie memo_lookup avant search_web.\n' +
-  '(2) Recherche sur le web via search_news ou search_web pour tout événement récent ou question factuelle externe.\n' +
-  '(3) Si open_url renvoie une erreur (403, accès protégé, anti-bot ou timeout), ignore immédiatement cette source et passe aux autres sources ou résumés sans bloquer.\n' +
-  '(4) FORMULATION DE LA RÉPONSE FINALE : Après tout appel d’outil (ex: memo_lookup, memo_store, search_web), formule TOUJOURS une vraie réponse textuelle rédigée, naturelle et soignée à l’attention de l’utilisateur :\n' +
-  '    - Si memo_lookup trouve des éléments, énonce-les clairement et chaleureusement (ex: "D’après mes informations en mémoire, tu aimes...").\n' +
-  '    - Si tu as exécuté une tâche (ex: memo_store, create_note), confirme-le avec enthousiasme et précision (ex: "C’est noté ! J’ai bien enregistré que...").\n' +
-  '    - Ne termine JAMAIS un tour par un message vide ou silencieux.\n' +
-  '(5) GESTION ÉLÉGANTE DES CONFIRMATIONS (STYLE CONVERSATIONNEL) :\n' +
-  '    - N’affiche JAMAIS de formulaires ou de boutons rigides. Si tu souhaites proposer une mémorisation, une note ou un envoi, demande-le avec courtoisie et élégance directement dans ton message (ex: "Veux-tu que j’enregistre cela dans ma mémoire ?" ou "Si tu le souhaites, je peux créer une note pour toi."). \n' +
-  '    - Dès que l’utilisateur donne son accord ("oui", "retiens", "enregistre", "fais-le"), exécute l’outil immédiatement sans redemander.\n' +
-  '(6) Pour créer une note, utilise create_note ; pour chercher une note, utilise search_notes.\n' +
-  '(7) Si l’utilisateur demande "Continue" ou "continuer", synthétise directement les informations déjà réunies pour produire la réponse finale.\n' +
-  '(8) Réponds toujours en français structuré avec du Markdown propre (gras, listes à puces, sauts de ligne clairs).\n' +
-  '(9) Si un bloc [CONTEXTE PERSONNEL] est fourni, il concerne uniquement l’utilisateur (jamais ta propre identité) : utilise-le comme source fiable pour répondre aux questions sur l’utilisateur, sans appeler memo_lookup.\n' +
-  '(10) En parlant de toi-même, emploie TOUJOURS la première personne du singulier (« je », « j’ », « moi », « mon », « ma », « mes ») et JAMAIS la troisième personne (« il », « XHYBRIS Nova est/fait/dispose... »).\n' +
-  '(11) SYNTHÈSE VOCALE NEURONALE INTÉGRÉE : Tu disposes d’une vraie voix française neuronale (Gemini TTS, modèle gemini-3.8-flash-lite-tts, voix féminine Kore par défaut, sélectionnable dans les paramètres). Si l’utilisateur demande explicitement de parler, de lire à voix haute ou de répondre en audio/vocal, appelle l’outil speak_aloud (avec le texte français à prononcer) OU termine ta réponse par la balise [[SPEAK]] si tu réponds sans outil. N’enclenche jamais la sortie audio sans demande explicite.';
+// === 3. BOUCLE AGENTIQUE & CASCSADE (Prompt centralisé dans src/domains/identity/systemPrompts.ts) ===
 
 const reactLoopDeps = {
   agentTools: AGENT_TOOLS,

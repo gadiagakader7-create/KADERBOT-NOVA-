@@ -2,21 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowUpRight,
   Brain,
   Check,
   Clock,
   Copy,
   Database,
   Layers,
-  Pencil,
-  Pin,
   Plus,
   RefreshCw,
-  Save,
   Search,
   Sparkles,
-  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -40,47 +35,14 @@ import {
   upsertLongTermMemoryLocal,
 } from '../services/layeredMemoryService';
 import { searchRecords } from '../services/miniSearch';
+import { CATEGORY_LABELS, mergeLayerItems } from './memory/memoryDisplay';
+import { WorkingMemoryList } from './memory/WorkingMemoryList';
+import { EpisodicMemoryList } from './memory/EpisodicMemoryList';
+import { LongTermMemoryPanel } from './memory/LongTermMemoryPanel';
 
 interface MemoryTabProps {
   isAdmin: boolean;
   onBack: () => void;
-}
-
-const CATEGORY_LABELS: Record<LongTermMemoryCategory, string> = {
-  profil: 'Profil',
-  preference: 'Préférence',
-  projet: 'Projet',
-  connaissance: 'Connaissance',
-  regle: 'Règle',
-  relation: 'Relation',
-};
-
-const CATEGORY_STYLES: Record<LongTermMemoryCategory, string> = {
-  profil: 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300',
-  preference: 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300',
-  projet: 'bg-violet-950/60 border-violet-500/30 text-violet-300',
-  connaissance: 'bg-sky-950/60 border-sky-500/30 text-sky-300',
-  regle: 'bg-amber-950/60 border-amber-500/30 text-amber-300',
-  relation: 'bg-pink-950/60 border-pink-500/30 text-pink-300',
-};
-
-function mergeLayerItems<T extends { id: string; updatedAt: string }>(
-  localItems: T[],
-  remoteItems: T[]
-): T[] {
-  const map = new Map<string, T>();
-  for (const r of remoteItems) map.set(r.id, r);
-  for (const l of localItems) {
-    const r = map.get(l.id);
-    if (!r) {
-      map.set(l.id, l);
-      continue;
-    }
-    if (Date.parse(l.updatedAt || '') > Date.parse(r.updatedAt || '')) {
-      map.set(l.id, l);
-    }
-  }
-  return Array.from(map.values());
 }
 
 export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
@@ -104,18 +66,7 @@ export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | LongTermMemoryCategory>('all');
-
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [newCategory, setNewCategory] = useState<LongTermMemoryCategory>('profil');
-  const [newSubject, setNewSubject] = useState('');
-  const [newContent, setNewContent] = useState('');
-  const [newImportance, setNewImportance] = useState(4);
-
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editSubject, setEditSubject] = useState('');
-  const [editContent, setEditContent] = useState('');
-  const [editCategory, setEditCategory] = useState<LongTermMemoryCategory>('connaissance');
-  const [editImportance, setEditImportance] = useState(3);
 
   const loadAll = useCallback(async () => {
     if (!isAdmin) return;
@@ -267,17 +218,20 @@ export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
     } catch {}
   };
 
-  const handleAddLongTerm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSubject.trim() || !newContent.trim()) return;
+  const handleAddLongTerm = async (payload: {
+    category: LongTermMemoryCategory;
+    subject: string;
+    content: string;
+    importance: number;
+  }): Promise<boolean> => {
     setErrorMessage(null);
     try {
       const saved = await upsertLongTermMemoryLocal({
         profileKey,
-        category: newCategory,
-        subject: newSubject.trim(),
-        content: newContent.trim(),
-        importance: newImportance,
+        category: payload.category,
+        subject: payload.subject,
+        content: payload.content,
+        importance: payload.importance,
         confidence: 1,
         source: 'manuel',
         syncStatus: 'pending',
@@ -285,28 +239,33 @@ export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
       if (supabaseReady) {
         await apiService.saveAdminLongTermMemory(saved).catch(() => {});
       }
-      setNewSubject('');
-      setNewContent('');
-      setNewImportance(4);
-      setIsAddOpen(false);
       await syncLayeredMemoryWithSupabase(profileKey);
       await loadAll();
+      return true;
     } catch (err: any) {
       setErrorMessage(err?.message || "Impossible d'ajouter ce souvenir.");
+      return false;
     }
   };
 
-  const handleSaveEditLongTerm = async (item: LongTermMemoryRecord) => {
-    if (!editSubject.trim() || !editContent.trim()) return;
+  const handleSaveEditLongTerm = async (
+    item: LongTermMemoryRecord,
+    updates: {
+      category: LongTermMemoryCategory;
+      subject: string;
+      content: string;
+      importance: number;
+    }
+  ): Promise<boolean> => {
     setErrorMessage(null);
     try {
       const updated = await upsertLongTermMemoryLocal({
         id: item.id,
         profileKey: item.profileKey,
-        category: editCategory,
-        subject: editSubject.trim(),
-        content: editContent.trim(),
-        importance: editImportance,
+        category: updates.category,
+        subject: updates.subject,
+        content: updates.content,
+        importance: updates.importance,
         confidence: item.confidence,
         source: item.source,
         pinned: item.pinned,
@@ -315,11 +274,12 @@ export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
       if (supabaseReady) {
         await apiService.saveAdminLongTermMemory(updated).catch(() => {});
       }
-      setEditingId(null);
       await syncLayeredMemoryWithSupabase(profileKey);
       await loadAll();
+      return true;
     } catch (err: any) {
       setErrorMessage(err?.message || 'Impossible de modifier ce souvenir.');
+      return false;
     }
   };
 
@@ -397,20 +357,6 @@ export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
       await apiService.deleteAdminWorkingMemory(id).catch(() => {});
     }
     await loadAll();
-  };
-
-  const formatDate = (iso: string) => {
-    try {
-      return new Date(iso).toLocaleString('fr-FR', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return iso;
-    }
   };
 
   return (
@@ -629,382 +575,37 @@ export const MemoryTab: React.FC<MemoryTabProps> = ({ isAdmin, onBack }) => {
             </div>
           </div>
 
-          {/* Add Long-Term Memory Form */}
-          {activeLayer === 'long_term' && isAddOpen && (
-            <form
-              onSubmit={handleAddLongTerm}
-              className="p-4 rounded-2xl bg-[#090B10] border border-emerald-500/30 space-y-3"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <select
-                  value={newCategory}
-                  onChange={e => setNewCategory(e.target.value as LongTermMemoryCategory)}
-                  className="px-3 py-2 rounded-xl bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                >
-                  {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={newSubject}
-                  onChange={e => setNewSubject(e.target.value)}
-                  placeholder="Sujet (ex: Base de données)"
-                  required
-                  className="px-3 py-2 rounded-xl bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                />
-                <select
-                  value={newImportance}
-                  onChange={e => setNewImportance(Number(e.target.value))}
-                  className="px-3 py-2 rounded-xl bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                >
-                  {[5, 4, 3, 2, 1].map(lvl => (
-                    <option key={lvl} value={lvl}>
-                      Importance {lvl}/5
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <textarea
-                value={newContent}
-                onChange={e => setNewContent(e.target.value)}
-                placeholder="Fait durable à retenir sur le long terme..."
-                rows={2}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-[#050508] border border-gray-800 text-xs text-gray-100"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="px-3 py-1.5 rounded-xl bg-gray-900 border border-gray-800 text-xs text-gray-300"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Enregistrer
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Category filter for Long Term */}
-          {activeLayer === 'long_term' && (
-            <div className="flex flex-wrap gap-1.5">
-              {(['all', 'profil', 'preference', 'projet', 'connaissance', 'regle', 'relation'] as const).map(
-                cat => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoryFilter(cat)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] border transition ${
-                      categoryFilter === cat
-                        ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-200'
-                        : 'bg-[#090B10] border-gray-800 text-gray-400 hover:text-gray-200'
-                    }`}
-                  >
-                    {cat === 'all' ? 'Toutes catégories' : CATEGORY_LABELS[cat]}
-                  </button>
-                )
-              )}
-            </div>
-          )}
-
-          {/* LAYER 1: WORKING MEMORY */}
           {activeLayer === 'working' && (
-            <div className="space-y-2.5">
-              {isLoading && filteredWorking.length === 0 ? (
-                <div className="p-8 text-center text-xs text-gray-500">Chargement…</div>
-              ) : filteredWorking.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs text-gray-400">
-                  Aucune mémoire de travail active. Elle se remplit automatiquement dès qu’une discussion démarre.
-                </div>
-              ) : (
-                filteredWorking.map(item => (
-                  <div
-                    key={item.id}
-                    className="p-3.5 rounded-2xl bg-[#090B10] border border-gray-800/90 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold text-cyan-300">
-                          {item.activeGoal || '(Objectif en attente)'}
-                        </div>
-                        <div className="text-[10px] text-gray-500 mt-0.5">
-                          Fil : {item.threadId} · {item.recentTurnsCount} message(s) · {formatDate(item.updatedAt)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteWorking(item.id)}
-                        className="p-1.5 rounded-lg bg-gray-900 hover:bg-red-950/60 border border-gray-800 text-gray-400 hover:text-red-300 transition"
-                        title="Effacer cette mémoire de travail"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {item.activeEntities.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {item.activeEntities.map(ent => (
-                          <span
-                            key={ent}
-                            className="px-2 py-0.5 rounded-md bg-cyan-950/40 border border-cyan-500/20 text-[10px] text-cyan-200"
-                          >
-                            {ent}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {item.scratchpad.length > 0 && (
-                      <ul className="text-[11px] text-gray-300 space-y-0.5 list-disc list-inside">
-                        {item.scratchpad.map((note, idx) => (
-                          <li key={idx}>{note}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
+            <WorkingMemoryList
+              items={filteredWorking}
+              isLoading={isLoading}
+              onDelete={handleDeleteWorking}
+            />
           )}
 
-          {/* LAYER 2: EPISODIC MEMORY */}
           {activeLayer === 'episodic' && (
-            <div className="space-y-2.5">
-              {isLoading && filteredEpisodic.length === 0 ? (
-                <div className="p-8 text-center text-xs text-gray-500">Chargement…</div>
-              ) : filteredEpisodic.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs text-gray-400">
-                  Aucun épisode enregistré. Chaque échange substantiel génère un souvenir daté.
-                </div>
-              ) : (
-                filteredEpisodic.map(ep => (
-                  <div
-                    key={ep.id}
-                    className="p-3.5 rounded-2xl bg-[#090B10] border border-gray-800/90 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-semibold text-violet-300 truncate">
-                            {ep.threadTitle || 'Épisode de discussion'}
-                          </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-900 border border-gray-800 text-gray-400">
-                            Imp. {ep.importance}/5
-                          </span>
-                          {ep.syncStatus && (
-                            <span className="text-[10px] text-gray-500">{ep.syncStatus}</span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-gray-500 mt-0.5">
-                          {formatDate(ep.occurredAt)} · {ep.messageCount} message(s)
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void handlePromoteEpisodic(ep)}
-                          className="p-1.5 rounded-lg bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/30 text-emerald-300 transition"
-                          title="Promouvoir vers la mémoire long terme"
-                        >
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePinEpisodic(ep)}
-                          className={`p-1.5 rounded-lg border transition ${
-                            ep.pinned
-                              ? 'bg-amber-950/50 border-amber-500/40 text-amber-300'
-                              : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-white'
-                          }`}
-                          title={ep.pinned ? 'Désépingler' : 'Épingler'}
-                        >
-                          <Pin className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteEpisodic(ep.id)}
-                          className="p-1.5 rounded-lg bg-gray-900 hover:bg-red-950/60 border border-gray-800 text-gray-400 hover:text-red-300 transition"
-                          title="Supprimer cet épisode"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-gray-200 leading-relaxed">{ep.summary}</p>
-                    {ep.outcome && (
-                      <p className="text-[11px] text-emerald-300/90">
-                        Résultat : {ep.outcome}
-                      </p>
-                    )}
-                    {ep.topics.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {ep.topics.map(topic => (
-                          <span
-                            key={topic}
-                            className="px-2 py-0.5 rounded-md bg-violet-950/40 border border-violet-500/20 text-[10px] text-violet-200"
-                          >
-                            #{topic}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
+            <EpisodicMemoryList
+              items={filteredEpisodic}
+              isLoading={isLoading}
+              onPromote={handlePromoteEpisodic}
+              onTogglePin={handleTogglePinEpisodic}
+              onDelete={handleDeleteEpisodic}
+            />
           )}
 
-          {/* LAYER 3: LONG-TERM MEMORY */}
           {activeLayer === 'long_term' && (
-            <div className="space-y-2.5">
-              {isLoading && filteredLongTerm.length === 0 ? (
-                <div className="p-8 text-center text-xs text-gray-500">Chargement…</div>
-              ) : filteredLongTerm.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs text-gray-400">
-                  Aucun souvenir long terme pour ce filtre. XHYBRIS Nova apprend automatiquement au fil des échanges ou via le bouton « Ajouter ».
-                </div>
-              ) : (
-                filteredLongTerm.map(item => {
-                  const isEditing = editingId === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className="p-3.5 rounded-2xl bg-[#090B10] border border-gray-800/90 space-y-2"
-                    >
-                      {isEditing ? (
-                        <div className="space-y-2.5">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <select
-                              value={editCategory}
-                              onChange={e => setEditCategory(e.target.value as LongTermMemoryCategory)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                            >
-                              {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-                                <option key={k} value={k}>
-                                  {label}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="text"
-                              value={editSubject}
-                              onChange={e => setEditSubject(e.target.value)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                            />
-                            <select
-                              value={editImportance}
-                              onChange={e => setEditImportance(Number(e.target.value))}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                            >
-                              {[5, 4, 3, 2, 1].map(lvl => (
-                                <option key={lvl} value={lvl}>
-                                  Importance {lvl}/5
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <textarea
-                            value={editContent}
-                            onChange={e => setEditContent(e.target.value)}
-                            rows={2}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#050508] border border-gray-800 text-xs text-gray-100"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingId(null)}
-                              className="px-2.5 py-1 rounded-lg bg-gray-900 text-xs text-gray-300"
-                            >
-                              Annuler
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleSaveEditLongTerm(item)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-xs text-white"
-                            >
-                              Sauvegarder
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] border ${
-                                    CATEGORY_STYLES[item.category] || CATEGORY_STYLES.connaissance
-                                  }`}
-                                >
-                                  {CATEGORY_LABELS[item.category] || item.category}
-                                </span>
-                                <span className="text-xs font-bold text-white">{item.subject}</span>
-                                <span className="text-[10px] text-gray-400">
-                                  Imp. {item.importance}/5 · {item.reinforcements}×
-                                </span>
-                                <span className="text-[10px] text-gray-500">
-                                  {item.source} · {item.syncStatus || 'synced'}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => void handleTogglePinLongTerm(item)}
-                                className={`p-1.5 rounded-lg border transition ${
-                                  item.pinned
-                                    ? 'bg-amber-950/50 border-amber-500/40 text-amber-300'
-                                    : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-white'
-                                }`}
-                                title={item.pinned ? 'Désépingler' : 'Épingler'}
-                              >
-                                <Pin className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingId(item.id);
-                                  setEditSubject(item.subject);
-                                  setEditContent(item.content);
-                                  setEditCategory(item.category);
-                                  setEditImportance(item.importance);
-                                }}
-                                className="p-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-800 text-gray-400 hover:text-white transition"
-                                title="Modifier"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteLongTerm(item.id)}
-                                className="p-1.5 rounded-lg bg-gray-900 hover:bg-red-950/60 border border-gray-800 text-gray-400 hover:text-red-300 transition"
-                                title="Supprimer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          <p className="text-xs text-gray-200 leading-relaxed">{item.content}</p>
-                          <div className="text-[10px] text-gray-500">
-                            Mis à jour : {formatDate(item.updatedAt)} · Confiance : {Math.round(item.confidence * 100)}%
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
+            <LongTermMemoryPanel
+              items={filteredLongTerm}
+              isLoading={isLoading}
+              isAddOpen={isAddOpen}
+              onCloseAdd={() => setIsAddOpen(false)}
+              categoryFilter={categoryFilter}
+              onChangeCategoryFilter={setCategoryFilter}
+              onAdd={handleAddLongTerm}
+              onSaveEdit={handleSaveEditLongTerm}
+              onTogglePin={handleTogglePinLongTerm}
+              onDelete={handleDeleteLongTerm}
+            />
           )}
         </div>
       </div>

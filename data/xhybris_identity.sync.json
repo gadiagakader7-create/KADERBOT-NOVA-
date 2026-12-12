@@ -1,6 +1,8 @@
 {
-  "tableReady": false,
-  "lastCheckedAt": "2026-12-11T19:56:53.860Z",
-  "ok": false,
-  "error": "SUPABASE_URL non configuré sur le serveur."
+  "tableReady": true,
+  "syncedSha": "7d6a926794ba016bacf0b5d6c467d7ca2c22b26e9ad08fd528c4def64982e507",
+  "remoteSha": "7d6a926794ba016bacf0b5d6c467d7ca2c22b26e9ad08fd528c4def64982e507",
+  "lastSyncedAt": "2026-12-12T18:27:45.731+00:00",
+  "lastCheckedAt": "2026-12-12T20:07:12.679Z",
+  "ok": true
 }
