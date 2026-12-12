@@ -109,6 +109,11 @@ import {
   syncLayeredMemoryWithSupabase,
   upsertLongTermMemoryLocal,
 } from './services/layeredMemoryService';
+import {
+  DEFAULT_TTS_VOICE,
+  playTtsSpeech,
+  stopTtsSpeech,
+} from './services/ttsService';
 
 const LOCAL_LIBRARY_MANIFEST_URL = String(import.meta.env.VITE_XHYBRIS_LIBRARY_MANIFEST_URL || '').trim();
 
@@ -140,6 +145,9 @@ export default function App() {
         if (!parsed.systemPrompt || !parsed.systemPrompt.includes('120 mots') || /kaderbot/i.test(parsed.systemPrompt) || !parsed.systemPrompt.includes('RÈGLE DE PRONOM')) {
           parsed.systemPrompt = NOVA_DEFAULT_SYSTEM_PROMPT;
         }
+        if (!parsed.ttsVoice) {
+          parsed.ttsVoice = DEFAULT_TTS_VOICE;
+        }
         return parsed;
       } catch {}
     }
@@ -155,6 +163,7 @@ export default function App() {
       systemPrompt: NOVA_DEFAULT_SYSTEM_PROMPT,
       activeSession: 'defaut',
       soundEnabled: false,
+      ttsVoice: DEFAULT_TTS_VOICE,
       autoLearnFromLLM: true,
     };
   });
@@ -172,6 +181,7 @@ export default function App() {
   const [localMoveInProgress, setLocalMoveInProgress] = useState<LocalResourceDownloadProgress | null>(null);
 
   const lockAdmin = useCallback(() => {
+    stopTtsSpeech();
     void apiService.logoutAdminSession();
     setIsAdmin(false);
     setIsAdminDrawerOpen(false);
@@ -669,11 +679,14 @@ export default function App() {
       );
     }
 
-    if (config.soundEnabled && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(cleanText);
-      u.lang = 'fr-FR';
-      window.speechSynthesis.speak(u);
+    if (config.soundEnabled) {
+      void playTtsSpeech({
+        messageId: newMsg.id,
+        text: cleanText,
+        voice: config.ttsVoice || DEFAULT_TTS_VOICE,
+        allowFallback: true,
+        preferLocalOnly: config.provider === 'local_only',
+      });
     }
   };
 
@@ -736,6 +749,7 @@ export default function App() {
   const handleSelectThread = (threadId: string) => {
     const target = threads.find(t => t.id === threadId);
     if (!target) return;
+    stopTtsSpeech();
     activeThreadIdRef.current = target.id;
     setActiveThreadId(target.id);
     setActiveDocIds(target.docIds ? [...target.docIds] : []);
@@ -747,6 +761,7 @@ export default function App() {
   };
 
   const handleNewThread = () => {
+    stopTtsSpeech();
     activeThreadIdRef.current = null;
     setActiveThreadId(null);
     setActiveDocIds([]);
@@ -2007,6 +2022,8 @@ export default function App() {
             onClearMessages={handleNewThread}
             onAdjustWeight={handleAdjustWeight}
             soundEnabled={config.soundEnabled}
+            ttsVoice={config.ttsVoice || DEFAULT_TTS_VOICE}
+            preferLocalSpeech={config.provider === 'local_only'}
             activeSession={config.activeSession}
             prefilledText={chatPrefill}
             onClearPrefill={() => setChatPrefill('')}
@@ -2222,6 +2239,9 @@ export default function App() {
               } catch {}
               return next;
             });
+            if (updates.soundEnabled === false) {
+              stopTtsSpeech();
+            }
             if (isAdmin && tokenChanged) {
               lockAdmin();
             }

@@ -10,6 +10,7 @@ import {
   getEffectiveAgentSystemPrompt,
   getEffectiveDefaultSystemPrompt,
 } from './identityService';
+import { synthesizeSpeechWav } from './ttsService';
 
 type AgentActionLog = Record<string, unknown>;
 type KaderbotEvent = Record<string, unknown>;
@@ -27,6 +28,7 @@ export interface HttpRouteDependencies {
   createAdminSession: RequestHandler;
   destroyAdminSession: RequestHandler;
   checkAgentRateLimit: (req: any) => boolean;
+  checkTtsRateLimit?: (req: any) => boolean;
   classifyIntentWithRouter: (...args: any[]) => Promise<'CHAT' | 'AGENT'>;
   runAgentLoop: (...args: any[]) => Promise<any>;
   modelRouterDeps: ModelRouterDeps;
@@ -56,6 +58,7 @@ export function registerHttpRoutes(app: Express, deps: HttpRouteDependencies): v
     createAdminSession,
     destroyAdminSession,
     checkAgentRateLimit,
+    checkTtsRateLimit,
     classifyIntentWithRouter,
     runAgentLoop,
     modelRouterDeps,
@@ -1431,5 +1434,36 @@ if __name__ == "__main__":
   }
 });
 
+// 8. Synthèse vocale neuronale (Gemini TTS)
+app.post('/api/tts', async (req, res) => {
+  if (checkTtsRateLimit && !checkTtsRateLimit(req)) {
+    return res.status(429).json({ error: 'Trop de requêtes vocales, réessayez dans une minute.' });
+  }
+
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!rawText) {
+      return res.status(400).json({ error: 'Texte requis pour la synthèse vocale.' });
+    }
+    if (rawText.length > 8000) {
+      return res.status(400).json({ error: 'Texte trop long pour une lecture vocale unique.' });
+    }
+
+    const result = await synthesizeSpeechWav(rawText, body.voice);
+    return res.json({
+      ok: true,
+      audioBase64: result.audioBase64,
+      mimeType: result.mimeType,
+      voice: result.voice,
+      model: result.model,
+    });
+  } catch (err: any) {
+    const message = err?.message || 'Erreur lors de la synthèse vocale.';
+    console.error('Erreur /api/tts:', message);
+    const status = message.includes('GEMINI_API_KEY') ? 503 : 500;
+    return res.status(status).json({ error: message });
+  }
+});
 
 }

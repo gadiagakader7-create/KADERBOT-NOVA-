@@ -127,6 +127,8 @@ export interface KnowledgeGraphEdge {
 
 export type LLMProvider = 'gemini' | 'groq' | 'openrouter' | 'local_only';
 
+export type TtsVoiceName = 'Kore' | 'Zephyr' | 'Charon' | 'Fenrir' | 'Puck';
+
 export interface AppConfig {
   provider: LLMProvider;
   geminiApiKey?: string;
@@ -139,6 +141,7 @@ export interface AppConfig {
   systemPrompt: string;
   activeSession: string;
   soundEnabled: boolean;
+  ttsVoice?: TtsVoiceName;
   autoLearnFromLLM: boolean;
   contexteRecent?: string[];
 }

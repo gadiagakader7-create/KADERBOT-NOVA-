@@ -14,8 +14,9 @@ import {
   CloudDownload,
   Server,
 } from 'lucide-react';
-import { AppConfig, LLMProvider } from '../types/kaderbot';
+import { AppConfig, LLMProvider, TtsVoiceName } from '../types/kaderbot';
 import { apiService } from '../services/apiService';
+import { DEFAULT_TTS_VOICE, TTS_VOICE_OPTIONS } from '../services/ttsService';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -49,6 +50,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [adminToken, setAdminToken] = useState(config.adminToken || '');
   const [systemPrompt, setSystemPrompt] = useState(config.systemPrompt);
   const [soundEnabled, setSoundEnabled] = useState(config.soundEnabled);
+  const [ttsVoice, setTtsVoice] = useState<TtsVoiceName>(config.ttsVoice || DEFAULT_TTS_VOICE);
   const [autoLearn, setAutoLearn] = useState(config.autoLearnFromLLM);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -103,6 +105,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setAdminToken(config.adminToken || '');
       setSystemPrompt(config.systemPrompt);
       setSoundEnabled(config.soundEnabled);
+      setTtsVoice(config.ttsVoice || DEFAULT_TTS_VOICE);
       setAutoLearn(config.autoLearnFromLLM);
       setTestResult(null);
       setGeminiTestResult(null);
@@ -211,6 +214,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       adminToken: adminToken.trim(),
       systemPrompt,
       soundEnabled,
+      ttsVoice,
       autoLearnFromLLM: autoLearn,
     });
     setSavedSuccess(true);
@@ -604,23 +608,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
           </div>
 
-          {/* Voice Speech toggle */}
-          <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-gray-900/60 border border-gray-800">
-            <div>
-              <div className="flex items-center gap-1.5 font-semibold text-white">
-                <Volume2 className="w-4 h-4 text-cyan-400" />
-                <span>Synthèse Vocale (Voix française)</span>
+          {/* Voice Speech toggle + neural voice selector */}
+          <div className="p-3 rounded-xl bg-gray-900/60 border border-gray-800 space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5 font-semibold text-white">
+                  <Volume2 className="w-4 h-4 text-cyan-400" />
+                  <span>Synthèse Vocale Neuronale (Voix française)</span>
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Lecture vocale naturelle via Gemini TTS (auto à chaque réponse si activée, ou via le bouton « Écouter »).
+                </p>
               </div>
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                Lit à voix haute les réponses et déductions logiques d'XHYBRIS Nova.
-              </p>
+              <input
+                type="checkbox"
+                checked={soundEnabled}
+                onChange={e => setSoundEnabled(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-gray-700 bg-gray-800 text-cyan-500 focus:ring-cyan-500"
+              />
             </div>
-            <input
-              type="checkbox"
-              checked={soundEnabled}
-              onChange={e => setSoundEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-gray-700 bg-gray-800 text-cyan-500 focus:ring-cyan-500"
-            />
+
+            <div className="pt-1 border-t border-gray-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label htmlFor="tts-voice-select" className="text-[11px] font-medium text-gray-300">
+                Voix par défaut
+              </label>
+              <select
+                id="tts-voice-select"
+                value={ttsVoice}
+                onChange={e => setTtsVoice(e.target.value as TtsVoiceName)}
+                className="bg-[#090B10] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500"
+              >
+                {TTS_VOICE_OPTIONS.map(opt => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* System Prompt Customization */}

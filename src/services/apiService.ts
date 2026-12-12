@@ -861,6 +861,25 @@ export const apiService = {
 
     return await res.json();
   },
+
+  async synthesizeSpeech(
+    text: string,
+    voice = 'Kore',
+    signal?: AbortSignal
+  ): Promise<{ audioBase64: string; mimeType: string; voice: string; model: string }> {
+    const res = await fetch(resolveApiUrl('/api/tts'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice }),
+      signal,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.audioBase64) {
+      throw new Error(data?.error || `Synthèse vocale indisponible (${res.status}).`);
+    }
+    return data;
+  },
 };
 
 export interface AgentApiResponse {

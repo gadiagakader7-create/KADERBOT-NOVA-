@@ -77,6 +77,7 @@ const MOBILE_PUBLIC_EXACT_PATHS = new Set([
   '/api/feedback',
   '/api/memory/layered/sync',
   '/api/memory/layered/extract',
+  '/api/tts',
 ]);
 
 app.use((req, res, next) => {
@@ -112,6 +113,7 @@ const PENDING_ACTION_TTL_MS = 5 * 60 * 1000;
 const pendingAgentActions = new Map<string, PendingAgentAction>();
 const checkAgentRateLimit = createAgentRateLimiter(60 * 1000, 10);
 const checkFeedbackRateLimit = createAgentRateLimiter(60 * 1000, 12);
+const checkTtsRateLimit = createAgentRateLimiter(60 * 1000, 25);
 const adminSecurity = createAdminSecurity({
   getAdminToken: () => process.env.ADMIN_TOKEN?.trim() || '',
   getAdminKeyword: () => process.env.ADMIN_AUTH_KEYWORD || '',
@@ -188,6 +190,7 @@ registerHttpRoutes(app, {
   createAdminSession: adminSecurity.createSessionHandler,
   destroyAdminSession: adminSecurity.destroySessionHandler,
   checkAgentRateLimit,
+  checkTtsRateLimit,
   classifyIntentWithRouter,
   runAgentLoop,
   modelRouterDeps,

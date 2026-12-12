@@ -48,13 +48,22 @@ import {
   Library,
   Download,
   FileCode,
+  Square,
 } from 'lucide-react';
-import { ChatMessage, ChatThread, PendingAgentAction, ToolExecutionTrace } from '../types/kaderbot';
+import { ChatMessage, ChatThread, PendingAgentAction, ToolExecutionTrace, TtsVoiceName } from '../types/kaderbot';
 import { CodeCanvas } from './CodeCanvas';
 import { LocalMoveInSheet } from './LocalMoveIn';
 import type { LocalResourceDownloadProgress } from '../services/localResourceDownloader';
 import { searchRecords } from '../services/miniSearch';
 import { apiService } from '../services/apiService';
+import {
+  DEFAULT_TTS_VOICE,
+  getTtsPlaybackState,
+  playTtsSpeech,
+  stopTtsSpeech,
+  subscribeTtsPlayback,
+  type TtsPlaybackState,
+} from '../services/ttsService';
 import {
   FeedbackRating,
   loadLocalFeedbackVotes,
@@ -841,6 +850,8 @@ interface ChatTabProps {
   onClearMessages: () => void;
   onAdjustWeight: (sujet: string, delta: number) => void;
   soundEnabled: boolean;
+  ttsVoice?: TtsVoiceName;
+  preferLocalSpeech?: boolean;
   activeSession: string;
   prefilledText?: string;
   onClearPrefill?: () => void;
@@ -877,6 +888,8 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   onClearMessages,
   onAdjustWeight,
   soundEnabled,
+  ttsVoice = DEFAULT_TTS_VOICE,
+  preferLocalSpeech = false,
   activeSession,
   prefilledText,
   onClearPrefill,
@@ -924,6 +937,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [ttsState, setTtsState] = useState<TtsPlaybackState>(() => getTtsPlaybackState());
   const editInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1101,14 +1115,23 @@ export const ChatTab: React.FC<ChatTabProps> = ({
     }
   };
 
-  // Text-to-speech for a specific message
-  const speakText = (text: string) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'fr-FR';
-    utterance.rate = 1.05;
-    window.speechSynthesis.speak(utterance);
+  useEffect(() => {
+    return subscribeTtsPlayback(setTtsState);
+  }, []);
+
+  // Synthèse vocale neuronale (Gemini TTS) avec arrêt au second clic
+  const handleToggleSpeak = (msgId: string, text: string) => {
+    if (ttsState.messageId === msgId && ttsState.status !== 'idle') {
+      stopTtsSpeech();
+      return;
+    }
+    void playTtsSpeech({
+      messageId: msgId,
+      text,
+      voice: ttsVoice,
+      allowFallback: true,
+      preferLocalOnly: preferLocalSpeech,
+    });
   };
 
   const handleCopy = (id: string, text: string) => {
@@ -1793,11 +1816,30 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                         )}
                       </button>
                       <button
-                        onClick={() => speakText(msg.text || '')}
-                        className="p-1.5 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
-                        title="Lire à haute voix"
+                        type="button"
+                        onClick={() => handleToggleSpeak(msg.id, msg.text || '')}
+                        className={`p-1.5 rounded-lg transition ${
+                          ttsState.messageId === msg.id && ttsState.status === 'playing'
+                            ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-500/40'
+                            : ttsState.messageId === msg.id && ttsState.status === 'loading'
+                            ? 'bg-cyan-950/70 text-cyan-300 border border-cyan-500/30'
+                            : 'hover:bg-gray-800 text-gray-400 hover:text-white'
+                        }`}
+                        title={
+                          ttsState.messageId === msg.id && ttsState.status === 'playing'
+                            ? 'Arrêter la lecture'
+                            : ttsState.messageId === msg.id && ttsState.status === 'loading'
+                            ? 'Génération vocale...'
+                            : 'Lire à haute voix'
+                        }
                       >
-                        <Volume2 className="w-3.5 h-3.5" />
+                        {ttsState.messageId === msg.id && ttsState.status === 'loading' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : ttsState.messageId === msg.id && ttsState.status === 'playing' ? (
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        )}
                       </button>
                       <button
                         type="button"
@@ -1859,12 +1901,39 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                           {copiedId === msg.id ? <><Check className="w-3 h-3 text-emerald-400" /><span className="text-emerald-400">Copié</span></> : <><Copy className="w-3 h-3" /><span>Copier</span></>}
                         </button>
                         <button
-                          onClick={() => speakText(msg.text || '')}
-                          className="px-2 py-1 rounded bg-gray-900/80 hover:bg-gray-800 border border-gray-800 text-gray-400 hover:text-white text-[11px] flex items-center gap-1.5 transition"
-                          title="Lire à haute voix"
+                          type="button"
+                          onClick={() => handleToggleSpeak(msg.id, msg.text || '')}
+                          className={`px-2 py-1 rounded border text-[11px] flex items-center gap-1.5 transition ${
+                            ttsState.messageId === msg.id && ttsState.status === 'playing'
+                              ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-300'
+                              : ttsState.messageId === msg.id && ttsState.status === 'loading'
+                              ? 'bg-cyan-950/70 border-cyan-500/40 text-cyan-300'
+                              : 'bg-gray-900/80 hover:bg-gray-800 border-gray-800 text-gray-400 hover:text-white'
+                          }`}
+                          title={
+                            ttsState.messageId === msg.id && ttsState.status === 'playing'
+                              ? 'Arrêter la lecture'
+                              : ttsState.messageId === msg.id && ttsState.status === 'loading'
+                              ? 'Génération vocale...'
+                              : 'Lire à haute voix'
+                          }
                         >
-                          <Volume2 className="w-3 h-3" />
-                          <span>Écouter</span>
+                          {ttsState.messageId === msg.id && ttsState.status === 'loading' ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>Audio...</span>
+                            </>
+                          ) : ttsState.messageId === msg.id && ttsState.status === 'playing' ? (
+                            <>
+                              <Square className="w-3 h-3 fill-current" />
+                              <span>Arrêter</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3 h-3" />
+                              <span>Écouter</span>
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"
