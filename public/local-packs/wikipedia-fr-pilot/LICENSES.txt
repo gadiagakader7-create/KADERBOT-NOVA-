@@ -1,0 +1,9 @@
+XHYBRIS Nova — pack pilote Wikipédia francophone
+
+Les textes proviennent de Wikipédia francophone et sont réutilisés selon les
+conditions indiquées par Wikimedia: CC BY-SA 4.0 et GFDL selon les contenus.
+Chaque fiche conserve son titre et son URL source dans documents.ndjson.
+
+Sources:
+- https://fr.wikipedia.org/
+- https://dumps.wikimedia.org/legal.html

@@ -7,7 +7,9 @@ import {
 } from '../services/localResourceDownloader';
 import { getLocalResourceSnapshotWithStorage } from '../services/localResourceManager';
 
-const LOCAL_LIBRARY_MANIFEST_URL = String(import.meta.env.VITE_XHYBRIS_LIBRARY_MANIFEST_URL || '').trim();
+const LOCAL_LIBRARY_MANIFEST_URL = String(
+  import.meta.env.VITE_XHYBRIS_LIBRARY_MANIFEST_URL || '/local-packs/wikipedia-fr-pilot/manifest.json'
+).trim();
 
 export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
   const [isLocalMoveInPromptOpen, setIsLocalMoveInPromptOpen] = useState(false);

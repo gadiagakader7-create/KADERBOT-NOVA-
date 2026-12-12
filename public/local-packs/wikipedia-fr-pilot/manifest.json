@@ -1,0 +1,28 @@
+{
+  "id": "xhybris-library-wikipedia-fr-pilot",
+  "name": "Librairie XHYBRIS — Wikipédia francophone (pilote)",
+  "version": "2026.12.12-pilot",
+  "kind": "library",
+  "language": "fr",
+  "documentCount": 1352,
+  "contentType": "plain-text-records",
+  "imagesIncluded": false,
+  "source": "Wikipédia francophone",
+  "sourceUrl": "https://fr.wikipedia.org/",
+  "licenseUrl": "https://dumps.wikimedia.org/legal.html",
+  "generatedAt": "2026-12-12T21:47:48.502089+00:00",
+  "files": {
+    "documents": "documents.ndjson",
+    "licenses": "LICENSES.txt",
+    "archive": "xhybris-pilot-3000.tar.gz"
+  },
+  "sizes": {
+    "documentsBytes": 1074504,
+    "archiveBytes": 313192,
+    "manifestBytes": 560
+  },
+  "sha256": {
+    "documents": "e8eb5a0922e27b0e61a7e34ed2da2a41e3ba96e118f4cbe09d300a8099e49cf4",
+    "archive": "8f554d65517d24f178336a9b800ce38e9cdb461b47c3c6ba5f060a920fee614a"
+  }
+}
