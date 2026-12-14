@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   AppConfig,
   ChatMessage,
@@ -16,6 +17,7 @@ import {
   addNote,
   processTurnLayeredMemory,
   upsertLongTermMemoryLocal,
+  resolveLocalOnlyCognition,
 } from '../domains/cognition';
 import { runNovaPipeline } from '../domains/pipeline';
 import { AdminSessionError, decideAgentAction } from '../services/apiService';
@@ -95,6 +97,16 @@ export function useNovaConversation({
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingStatus, setThinkingStatus] = useState<string>('XHYBRIS Nova réfléchit...');
   const [isAgentActive, setIsAgentActive] = useState(false);
+
+  const isNativeOffline = () =>
+    Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  const isNetworkFailure = (error: unknown) => {
+    if (!Capacitor.isNativePlatform()) return false;
+    if (isNativeOffline()) return true;
+    const message = error instanceof Error ? error.message : String(error || '');
+    return /failed to fetch|network request failed|load failed|network error|offline/i.test(message);
+  };
 
   const capturePersonalNotesFromTrace = async (toolTrace?: ToolExecutionTrace[]) => {
     if (!Array.isArray(toolTrace) || toolTrace.length === 0) return;
@@ -237,9 +249,15 @@ export function useNovaConversation({
     };
 
     try {
+      // L’APK reste Cloud quand Internet est disponible, mais évite tout appel
+      // réseau connu comme impossible et force alors la recherche locale.
+      const requestConfig = isNativeOffline() && config.provider !== 'local_only'
+        ? { ...config, provider: 'local_only' as const }
+        : config;
+
       const pipelineResult = await runNovaPipeline({
         text,
-        config,
+        config: requestConfig,
         isAdmin,
         threadId: currentThreadId,
         activeDocIds,
@@ -376,6 +394,29 @@ export function useNovaConversation({
     } catch (err: any) {
       if (isAdmin && err instanceof AdminSessionError) {
         return;
+      }
+      if (isNetworkFailure(err)) {
+        try {
+          setIsThinking(true);
+          setPublicThinkingStatus('Connexion indisponible : recherche dans la Librairie locale...');
+          const localFallback = await resolveLocalOnlyCognition({
+            query: text,
+            memoire,
+            regles,
+            liens,
+            synonymes,
+            contexte,
+            systemPrompt: config.systemPrompt,
+            onStatus: setPublicThinkingStatus,
+          });
+          addBotMessage(localFallback.text, { source: localFallback.source });
+          return;
+        } catch (fallbackError: any) {
+          addBotMessage(`La connexion est indisponible et la Librairie locale n’a pas pu répondre : ${fallbackError.message}`, {
+            source: 'systeme',
+          });
+          return;
+        }
       }
       addBotMessage(`Erreur de connexion : ${err.message}`, { source: 'systeme' });
     } finally {
