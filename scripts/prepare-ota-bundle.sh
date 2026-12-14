@@ -39,7 +39,9 @@ else
 fi
 
 echo "==> [1/5] Build production avec VITE_API_BASE_URL=$RENDER_URL"
-VITE_API_BASE_URL="$RENDER_URL" npm run build
+VITE_API_BASE_URL="$RENDER_URL" \
+VITE_XHYBRIS_LIBRARY_MANIFEST_URL="$RENDER_URL/local-packs/wikipedia-fr-pilot/manifest.json" \
+npm run build
 
 if [ ! -f "dist/index.html" ]; then
   echo "Erreur : dist/index.html introuvable après npm run build."

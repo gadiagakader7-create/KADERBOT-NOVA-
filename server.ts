@@ -88,6 +88,7 @@ app.use((req, res, next) => {
   const origin = req.header('origin');
   const isAllowedPublicRoute =
     MOBILE_PUBLIC_EXACT_PATHS.has(req.path) ||
+    req.path.startsWith('/local-packs/') ||
     req.path.startsWith('/mobile-bundles/') ||
     req.path.startsWith('/api/mobile/bundles/');
 

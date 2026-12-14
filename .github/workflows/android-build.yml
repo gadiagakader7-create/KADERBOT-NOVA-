@@ -32,6 +32,7 @@ jobs:
       - name: Build web bundle
         env:
           VITE_API_BASE_URL: https://kaderbot-nova.onrender.com
+          VITE_XHYBRIS_LIBRARY_MANIFEST_URL: https://kaderbot-nova.onrender.com/local-packs/wikipedia-fr-pilot/manifest.json
         run: npm run build
 
       - name: Add Android platform if missing
