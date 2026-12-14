@@ -33,6 +33,24 @@ export function normalizeSearchTerm(value: string): string {
     .trim();
 }
 
+const FRENCH_SEARCH_STOP_WORDS = new Set([
+  'a', 'à', 'au', 'aux', 'avec', 'ce', 'ceci', 'cela', 'cet', 'cette', 'comment',
+  'dans', 'de', 'des', 'du', 'en', 'est', 'et', 'il', 'ils', 'je', 'la', 'le',
+  'les', 'moi', 'mon', 'ne', 'nos', 'nous', 'on', 'ou', 'par', 'pour', 'que',
+  'quel', 'quelle', 'quelles', 'quels', 'qui', 'quoi', 'se', 'son', 'sont',
+  'sur', 'ta', 'te', 'tes', 'toi', 'ton', 'tu', 'un', 'une', 'vos', 'votre',
+  'vous', 'y', 'c', 'est-ce', 'faire', 'donne', 'donner', 'explique', 'parle',
+]);
+
+/** Réduit une question naturelle à ses termes réellement discriminants. */
+export function prepareSearchQuery(value: string): string {
+  const terms = normalizeSearchTerm(value)
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter(term => term.length >= 2 && !FRENCH_SEARCH_STOP_WORDS.has(term));
+  return Array.from(new Set(terms)).join(' ');
+}
+
 export function createMiniSearchIndex<T extends Record<string, any>>(
   records: T[],
   options: Omit<SearchRecordsOptions, 'limit'> = {}
@@ -97,7 +115,7 @@ export class CachedMiniSearch<T extends Record<string, any>> {
     query: Query,
     overrides: SearchRecordsOptions & { limit?: number } = {}
   ): Array<{ record: T; score: number; terms: string[] }> {
-    const cleanQuery = typeof query === 'string' ? query.trim() : query;
+    const cleanQuery = typeof query === 'string' ? prepareSearchQuery(query) : query;
     if (typeof cleanQuery === 'string' && !cleanQuery) return [];
 
     const { index, byId } = this.getIndex(records, signature);
@@ -131,11 +149,14 @@ export function searchRecordsWithScores<T extends SearchRecord>(
   query: string,
   options: SearchRecordsOptions = {}
 ): ScoredSearchResult<T>[] {
-  const cleanQuery = query.trim();
-  if (!cleanQuery) {
+  if (!query.trim()) {
     return records
       .slice(0, options.limit ?? records.length)
       .map(record => ({ record, score: 1, terms: [] }));
+  }
+  const cleanQuery = prepareSearchQuery(query);
+  if (!cleanQuery) {
+    return [];
   }
 
   const fields = options.fields && options.fields.length > 0 ? options.fields : ['title', 'text'];
@@ -169,7 +190,8 @@ export function searchRecords<T extends SearchRecord>(
   query: string,
   options: SearchRecordsOptions = {}
 ): T[] {
-  const cleanQuery = query.trim();
-  if (!cleanQuery) return records;
+  if (!query.trim()) return records;
+  const cleanQuery = prepareSearchQuery(query);
+  if (!cleanQuery) return [];
   return searchRecordsWithScores(records, cleanQuery, options).map(item => item.record);
 }

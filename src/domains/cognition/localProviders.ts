@@ -64,6 +64,8 @@ export class LocalLibraryProvider implements KnowledgeProvider {
     fields: ['name', 'text'],
     storeFields: ['name', 'text', 'type', 'addedAt', 'size'],
     boost: { name: 3 },
+    combineWith: 'AND',
+    fuzzy: 0.12,
   });
 
   async health(): Promise<ProviderHealth> {
@@ -92,7 +94,12 @@ export class LocalLibraryProvider implements KnowledgeProvider {
     const limit = options.limit ?? DEFAULT_LIMIT;
 
     return this.cachedSearch
-      .searchWithScores(docs, signature, query, { limit, boost: { name: 3 } })
+      .searchWithScores(docs, signature, query, {
+        limit,
+        boost: { name: 3 },
+        combineWith: 'AND',
+        fuzzy: 0.12,
+      })
       .map(({ record, score }) => ({
         id: record.id,
         title: record.name,
@@ -114,6 +121,8 @@ export class LocalMemoryProvider implements MemoryProvider {
     fields: ['title', 'body'],
     storeFields: ['title', 'body', 'source', 'createdAt'],
     boost: { title: 3 },
+    combineWith: 'AND',
+    fuzzy: 0.12,
   });
 
   async health(): Promise<ProviderHealth> {
@@ -142,7 +151,12 @@ export class LocalMemoryProvider implements MemoryProvider {
     const limit = options.limit ?? DEFAULT_LIMIT;
 
     return this.cachedSearch
-      .searchWithScores(notes, signature, query, { limit, boost: { title: 3 } })
+      .searchWithScores(notes, signature, query, {
+        limit,
+        boost: { title: 3 },
+        combineWith: 'AND',
+        fuzzy: 0.12,
+      })
       .map(({ record, score }) => ({
         id: record.id,
         title: record.title,
