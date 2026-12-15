@@ -101,7 +101,9 @@ export default function App() {
     isLocalMoveInInfoOpen,
     setIsLocalMoveInInfoOpen,
     localMoveInProgress,
+    localMoveInPackSummary,
     postponeLocalMoveIn,
+    dismissLocalMoveIn,
     authorizeLocalMoveIn,
   } = useLocalMoveIn(isAdmin, activeTab);
 
@@ -297,12 +299,14 @@ export default function App() {
             adminMenuItems={adminMenuItems}
             showLocalMoveIn={!isAdmin && isLocalMoveInPromptOpen}
             localMoveInProgress={localMoveInProgress}
+            localMoveInPackSummary={localMoveInPackSummary}
             onAuthorizeLocalMoveIn={authorizeLocalMoveIn}
             onLaterLocalMoveIn={postponeLocalMoveIn}
             onLearnMoreLocalMoveIn={() => {
               setIsLocalMoveInPromptOpen(false);
               setIsLocalMoveInInfoOpen(true);
             }}
+            onDismissLocalMoveIn={dismissLocalMoveIn}
           />
         )}
 

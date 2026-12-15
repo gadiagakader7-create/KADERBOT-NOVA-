@@ -1,72 +1,100 @@
 import React from 'react';
-import { ArrowLeft, CheckCircle2, CloudDownload, HardDrive, Info, ShieldCheck, Wifi } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CloudDownload,
+  HardDrive,
+  Info,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react';
 import type { LocalResourceDownloadProgress } from '../services/localResourceDownloader';
+
+export interface LocalMoveInSummary {
+  name?: string;
+  archiveBytes?: number;
+  documentCount?: number;
+}
 
 interface LocalMoveInSheetProps {
   progress?: LocalResourceDownloadProgress | null;
+  packSummary?: LocalMoveInSummary | null;
   onAuthorize: () => void;
   onLater: () => void;
   onLearnMore: () => void;
+  onDismiss?: () => void;
+}
+
+function formatByteSize(bytes?: number): string | null {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 }
 
 export const LocalMoveInSheet: React.FC<LocalMoveInSheetProps> = ({
   progress,
+  packSummary,
   onAuthorize,
   onLater,
   onLearnMore,
 }) => {
+  const isError = progress?.state === 'error';
   const isWorking = Boolean(progress && !['installed', 'error'].includes(progress.state));
-  if (progress?.state === 'installed') {
-    return (
-      <div className="w-full max-w-4xl mx-auto px-3.5 sm:px-6 pb-2 animate-in slide-in-from-bottom duration-300">
-        <div className="rounded-2xl border border-emerald-500/25 bg-[#0d1718]/95 px-4 py-3 shadow-xl shadow-black/30 backdrop-blur-md flex items-center gap-3 text-sm text-emerald-200">
-          <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-400" />
-          <span>La Librairie locale est installée et prête à être consultée hors ligne.</span>
-        </div>
-      </div>
-    );
+
+  // La progression active et la confirmation finale sont affichées dans la pastille supérieure.
+  if (isWorking || progress?.state === 'installed') {
+    return null;
   }
+
+  const sizeLabel = formatByteSize(packSummary?.archiveBytes);
+  const countLabel =
+    typeof packSummary?.documentCount === 'number' && packSummary.documentCount > 0
+      ? `${packSummary.documentCount.toLocaleString('fr-FR')} fiches`
+      : null;
+  const packDetail = [sizeLabel ? `~${sizeLabel} à télécharger` : null, countLabel].filter(Boolean).join(' · ');
 
   return (
     <div className="w-full max-w-4xl mx-auto px-3.5 sm:px-6 pb-2 animate-in slide-in-from-bottom duration-300">
-      <section className="rounded-2xl border border-emerald-500/25 bg-[#0d121a]/95 px-4 py-4 shadow-2xl shadow-black/40 backdrop-blur-xl">
+      <section
+        className={`rounded-2xl border bg-[#0d121a]/95 px-4 py-4 shadow-2xl shadow-black/40 backdrop-blur-xl ${
+          isError ? 'border-rose-500/35' : 'border-emerald-500/25'
+        }`}
+      >
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-300">
-            <CloudDownload className="h-4 w-4" />
+          <div
+            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              isError ? 'bg-rose-500/10 text-rose-300' : 'bg-emerald-500/10 text-emerald-300'
+            }`}
+          >
+            {isError ? <AlertCircle className="h-4 w-4" /> : <CloudDownload className="h-4 w-4" />}
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-white">Emménagement de XHYBRIS Nova</h2>
-            {progress?.state === 'error' ? (
-              <div className="mt-2 space-y-1">
-                <p className="text-xs font-medium text-rose-300">Installation interrompue</p>
-                <p className="text-xs leading-relaxed text-gray-400">
-                  {progress.message || 'Une erreur est survenue pendant l’installation.'}
-                </p>
+            {isError ? (
+              <div className="mt-1.5 rounded-xl border border-rose-500/30 bg-rose-950/35 px-3 py-2 text-xs leading-relaxed text-rose-200">
+                {progress?.message || "L'installation locale a échoué. Vérifie ta connexion ou l'espace disponible."}
               </div>
-            ) : !isWorking ? (
-              <p className="mt-1 text-xs leading-relaxed text-gray-400">
-                XHYBRIS Nova a besoin d'environ 1 Go et d'une connexion stable ( Wi-Fi recommandé) pour emménager chez vous
-              </p>
             ) : (
-              <div className="mt-2">
-                <p className="text-xs text-emerald-200">{progress?.message || 'Installation en cours…'}</p>
-              </div>
+              <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                {packDetail
+                  ? `Installer la Librairie locale (${packDetail}) pour consulter des fiches hors ligne. Wi-Fi recommandé (plafond futur max 1 Go).`
+                  : "XHYBRIS Nova peut préparer son espace local (Wi-Fi recommandé, jusqu'à 1 Go max selon les packs) pour rester utile hors ligne."}
+              </p>
             )}
           </div>
         </div>
-        {!isWorking && (
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onClick={onLater} className="rounded-xl px-3 py-2 text-xs text-gray-400 transition hover:bg-gray-800/70 hover:text-gray-200">
-              Plus tard
-            </button>
-            <button type="button" onClick={onLearnMore} className="rounded-xl border border-gray-700 px-3 py-2 text-xs text-gray-300 transition hover:border-emerald-500/40 hover:text-emerald-300">
-              En savoir plus
-            </button>
-            <button type="button" onClick={onAuthorize} className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500 active:scale-95">
-              Autoriser
-            </button>
-          </div>
-        )}
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={onLater} className="rounded-xl px-3 py-2 text-xs text-gray-400 transition hover:bg-gray-800/70 hover:text-gray-200">
+            Plus tard
+          </button>
+          <button type="button" onClick={onLearnMore} className="rounded-xl border border-gray-700 px-3 py-2 text-xs text-gray-300 transition hover:border-emerald-500/40 hover:text-emerald-300">
+            En savoir plus
+          </button>
+          <button type="button" onClick={onAuthorize} className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500 active:scale-95">
+            {isError ? 'Réessayer' : 'Autoriser'}
+          </button>
+        </div>
       </section>
     </div>
   );

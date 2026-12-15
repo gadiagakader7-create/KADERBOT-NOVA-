@@ -15,6 +15,7 @@ import {
   Library,
   Download,
   FileCode,
+  BookOpen,
 } from 'lucide-react';
 import { ChatThread } from '../../types/kaderbot';
 import { searchRecords } from '../../services/miniSearch';
@@ -370,7 +371,7 @@ export const ChatAdminDrawer: React.FC<ChatAdminDrawerProps> = ({
   onClose,
   adminMenuItems = [],
 }) => {
-  const [downloadingArtifact, setDownloadingArtifact] = useState<'zip' | 'markdown' | null>(null);
+  const [downloadingArtifact, setDownloadingArtifact] = useState<'zip' | 'markdown' | 'readme' | null>(null);
   const [artifactDownloadStatus, setArtifactDownloadStatus] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -378,7 +379,7 @@ export const ChatAdminDrawer: React.FC<ChatAdminDrawerProps> = ({
 
   if (!isAdmin || !isOpen) return null;
 
-  const handleDownloadAdminArtifact = async (kind: 'zip' | 'markdown') => {
+  const handleDownloadAdminArtifact = async (kind: 'zip' | 'markdown' | 'readme') => {
     if (!isAdmin || downloadingArtifact) return;
     setDownloadingArtifact(kind);
     setArtifactDownloadStatus(null);
@@ -386,9 +387,15 @@ export const ChatAdminDrawer: React.FC<ChatAdminDrawerProps> = ({
       const blob =
         kind === 'zip'
           ? await apiService.downloadAdminArtifactZip()
-          : await apiService.downloadAdminArtifactMarkdown();
+          : kind === 'markdown'
+            ? await apiService.downloadAdminArtifactMarkdown()
+            : await apiService.downloadAdminReadme();
       const filename =
-        kind === 'zip' ? 'kaderbot_projet_complet.zip' : 'kaderbot_code_source_complet.md';
+        kind === 'zip'
+          ? 'kaderbot_projet_complet.zip'
+          : kind === 'markdown'
+            ? 'kaderbot_code_source_complet.md'
+            : 'README.md';
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -494,6 +501,26 @@ export const ChatAdminDrawer: React.FC<ChatAdminDrawerProps> = ({
                   {downloadingArtifact === 'markdown'
                     ? 'Génération Markdown...'
                     : 'Code source complet (.MD)'}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={downloadingArtifact !== null}
+              onClick={() => void handleDownloadAdminArtifact('readme')}
+              className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/50 disabled:opacity-50 border border-cyan-500/30 hover:border-cyan-400/50 text-cyan-100 text-xs font-semibold transition active:scale-[0.98] text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {downloadingArtifact === 'readme' ? (
+                  <Loader2 className="w-4 h-4 text-cyan-300 animate-spin shrink-0" />
+                ) : (
+                  <BookOpen className="w-4 h-4 text-cyan-300 shrink-0" />
+                )}
+                <span className="truncate">
+                  {downloadingArtifact === 'readme'
+                    ? 'Téléchargement README...'
+                    : 'Documentation (README.md)'}
                 </span>
               </div>
             </button>

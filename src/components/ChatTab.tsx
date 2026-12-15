@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { ChatMessage, ChatThread, TtsVoiceName } from '../types/kaderbot';
 import type { LocalResourceDownloadProgress } from '../services/localResourceDownloader';
+import type { LocalMoveInSummary } from './LocalMoveIn';
 import { DEFAULT_TTS_VOICE } from '../services/ttsService';
 import { ChatAdminDrawer, ChatHistoryDrawer, type AdminMenuItem } from './chat/ChatDrawers';
 import { ChatMessageList } from './chat/ChatMessageList';
@@ -46,9 +47,11 @@ interface ChatTabProps {
   adminMenuItems?: AdminMenuItem[];
   showLocalMoveIn?: boolean;
   localMoveInProgress?: LocalResourceDownloadProgress | null;
+  localMoveInPackSummary?: LocalMoveInSummary | null;
   onAuthorizeLocalMoveIn?: () => void;
   onLaterLocalMoveIn?: () => void;
   onLearnMoreLocalMoveIn?: () => void;
+  onDismissLocalMoveIn?: () => void;
 }
 
 export const ChatTab: React.FC<ChatTabProps> = ({
@@ -81,9 +84,11 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   adminMenuItems = [],
   showLocalMoveIn = false,
   localMoveInProgress = null,
+  localMoveInPackSummary = null,
   onAuthorizeLocalMoveIn,
   onLaterLocalMoveIn,
   onLearnMoreLocalMoveIn,
+  onDismissLocalMoveIn,
 }) => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -96,29 +101,54 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   };
 
   const hasActiveConversation = messages.length > 0 || Boolean(activeThreadId);
-  const isLocalMoveInActive = Boolean(
-    localMoveInProgress && !['installed', 'error'].includes(localMoveInProgress.state)
-  );
-  const localMoveInPercent = (() => {
+
+  const isMoveInBadgeActive =
+    !isAdmin && Boolean(localMoveInProgress && localMoveInProgress.state !== 'error');
+
+  const moveInPercent = (() => {
     if (!localMoveInProgress) return 0;
-    if (localMoveInProgress.state === 'manifest') return 3;
-    if (localMoveInProgress.state === 'checking') return 6;
-    if (localMoveInProgress.state === 'verifying') return 84;
-    if (localMoveInProgress.state === 'importing') return 94;
-    if (localMoveInProgress.state === 'downloading' && localMoveInProgress.totalBytes) {
-      return Math.min(80, 8 + (localMoveInProgress.downloadedBytes / localMoveInProgress.totalBytes) * 72);
+    switch (localMoveInProgress.state) {
+      case 'manifest':
+        return 8;
+      case 'checking':
+        return 14;
+      case 'downloading': {
+        const total = localMoveInProgress.totalBytes;
+        if (total && total > 0) {
+          return Math.min(84, 15 + Math.round((localMoveInProgress.downloadedBytes / total) * 69));
+        }
+        return 45;
+      }
+      case 'verifying':
+        return 90;
+      case 'importing':
+        return 96;
+      case 'installed':
+        return 100;
+      default:
+        return 0;
     }
-    return 35;
   })();
-  const localMoveInLabel = (() => {
-    if (!localMoveInProgress || localMoveInProgress.state === 'installed') {
+
+  const sessionBadgeLabel = (() => {
+    if (!isMoveInBadgeActive || !localMoveInProgress) {
       return `Session cognitive : ${activeSession === 'defaut' ? 'défaut' : activeSession}`;
     }
-    if (localMoveInProgress.state === 'error') return 'Emménagement local : erreur';
-    if (localMoveInProgress.state === 'downloading') return `Téléchargement : ${Math.round(localMoveInPercent)}%`;
-    if (localMoveInProgress.state === 'importing') return 'Installation de la Librairie…';
-    if (localMoveInProgress.state === 'verifying') return 'Vérification de la Librairie…';
-    return localMoveInProgress.message || 'Préparation de l’emménagement…';
+    switch (localMoveInProgress.state) {
+      case 'manifest':
+      case 'checking':
+        return 'Emménagement…';
+      case 'downloading':
+        return `Emménagement · ${moveInPercent}%`;
+      case 'verifying':
+        return 'Vérification SHA-256…';
+      case 'importing':
+        return 'Import Librairie…';
+      case 'installed':
+        return 'Librairie locale prête ✓';
+      default:
+        return `Session cognitive : ${activeSession === 'defaut' ? 'défaut' : activeSession}`;
+    }
   })();
 
   return (
@@ -135,24 +165,24 @@ export const ChatTab: React.FC<ChatTabProps> = ({
             <Menu className="w-4 h-4" />
           </button>
 
-          {/* Badge Session cognitive flottant */}
+          {/* Badge Session cognitive flottant (sert aussi de barre de progression verte à l'emménagement) */}
           <div
-            className={`inline-flex items-center gap-2 min-w-0 px-3.5 py-2 rounded-2xl border text-[11px] sm:text-xs text-gray-300 font-mono shadow-lg shadow-black/40 backdrop-blur-md ${
-              localMoveInProgress?.state === 'error'
-                ? 'border-rose-500/40 bg-rose-950/30 text-rose-200'
-                : 'border-gray-800/80 bg-[#121622]/85'
+            className={`relative overflow-hidden inline-flex items-center gap-2 min-w-0 px-3.5 py-2 rounded-2xl bg-[#121622]/85 border text-[11px] sm:text-xs font-mono shadow-lg shadow-black/40 backdrop-blur-md transition-colors duration-300 ${
+              isMoveInBadgeActive
+                ? 'border-emerald-500/60 text-emerald-100'
+                : 'border-gray-800/80 text-gray-300'
             }`}
-            style={isLocalMoveInActive ? {
-              backgroundImage: `linear-gradient(90deg, rgba(16, 185, 129, 0.35) ${localMoveInPercent}%, rgba(18, 22, 34, 0.88) ${localMoveInPercent}%)`,
-            } : undefined}
             title={localMoveInProgress?.message || undefined}
           >
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              localMoveInProgress?.state === 'error'
-                ? 'bg-rose-400'
-                : 'bg-emerald-400'
-            } ${isLocalMoveInActive ? 'animate-pulse' : ''}`} />
-            <span className="truncate">{localMoveInLabel}</span>
+            {isMoveInBadgeActive && (
+              <span
+                className="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-600/50 to-emerald-400/40 transition-all duration-300 ease-out"
+                style={{ width: `${moveInPercent}%` }}
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="relative z-10 truncate">{sessionBadgeLabel}</span>
           </div>
         </div>
 
@@ -228,9 +258,11 @@ export const ChatTab: React.FC<ChatTabProps> = ({
         onScrollUnits={handleScrollUnits}
         showLocalMoveIn={showLocalMoveIn}
         localMoveInProgress={localMoveInProgress}
+        localMoveInPackSummary={localMoveInPackSummary}
         onAuthorizeLocalMoveIn={onAuthorizeLocalMoveIn}
         onLaterLocalMoveIn={onLaterLocalMoveIn}
         onLearnMoreLocalMoveIn={onLearnMoreLocalMoveIn}
+        onDismissLocalMoveIn={onDismissLocalMoveIn}
       />
     </div>
   );

@@ -59,6 +59,12 @@ function formatDate(isoStr: string): string {
   }
 }
 
+const PAGE_SIZE = 25;
+
+function isPackDoc(doc: LibraryDoc): boolean {
+  return Boolean(doc.packId) || doc.type === 'encyclopedia';
+}
+
 export const LibraryTab: React.FC<LibraryTabProps> = ({
   activeDocIds,
   onToggleDoc,
@@ -72,6 +78,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResultIds, setSearchResultIds] = useState<string[] | null>(null);
+  const [docFilter, setDocFilter] = useState<'all' | 'personal' | 'packs'>('all');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const searchProviderRef = useRef(new LocalLibraryProvider());
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -110,6 +118,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
   const handleSearch = useCallback(async (query: string) => {
     setSearchQuery(query);
+    setVisibleLimit(PAGE_SIZE);
     if (!query.trim()) {
       setSearchResultIds(null);
       return;
@@ -228,12 +237,26 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   };
 
   const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
+  const maxMb = Math.round(MAX_LIBRARY_BYTES / (1024 * 1024));
   const usagePercent = Math.min(100, Math.round((totalBytes / MAX_LIBRARY_BYTES) * 100));
-  const visibleDocs = searchResultIds
+  const personalDocsCount = docs.filter(doc => !isPackDoc(doc)).length;
+  const packDocsCount = docs.length - personalDocsCount;
+
+  const baseVisibleDocs = searchResultIds
     ? searchResultIds
         .map(id => docs.find(doc => doc.id === id))
         .filter((doc): doc is LibraryDoc => Boolean(doc))
     : docs;
+
+  const filteredDocs =
+    packDocsCount === 0 || docFilter === 'all'
+      ? baseVisibleDocs
+      : docFilter === 'personal'
+        ? baseVisibleDocs.filter(doc => !isPackDoc(doc))
+        : baseVisibleDocs.filter(doc => isPackDoc(doc));
+
+  const visibleDocs = filteredDocs.slice(0, visibleLimit);
+  const hasMoreDocs = filteredDocs.length > visibleDocs.length;
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#050508] text-gray-100 max-w-5xl mx-auto w-full space-y-6">
@@ -320,7 +343,9 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       <div className="p-4 rounded-2xl bg-[#090B10] border border-gray-800 space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="text-gray-400">Espace utilisé</span>
-          <span className="font-mono font-semibold text-emerald-300">{totalMb} Mo / 200 Mo</span>
+          <span className="font-mono font-semibold text-emerald-300">
+            {totalMb} Mo / {maxMb} Mo
+          </span>
         </div>
         <div className="w-full h-2 rounded-full bg-gray-900 overflow-hidden border border-gray-800/80">
           <div
@@ -330,16 +355,49 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         </div>
       </div>
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={e => void handleSearch(e.target.value)}
-          placeholder="Rechercher dans la Librairie avec MiniSearch..."
-          className="w-full rounded-xl border border-gray-800 bg-[#090B10] py-2.5 pl-9 pr-3 text-sm text-white placeholder-gray-500 outline-none transition focus:border-emerald-500/50"
-          aria-label="Rechercher dans la Librairie"
-        />
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={e => void handleSearch(e.target.value)}
+            placeholder="Rechercher dans la Librairie avec MiniSearch..."
+            className="w-full rounded-xl border border-gray-800 bg-[#090B10] py-2.5 pl-9 pr-3 text-sm text-white placeholder-gray-500 outline-none transition focus:border-emerald-500/50"
+            aria-label="Rechercher dans la Librairie"
+          />
+        </div>
+
+        {packDocsCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'all', label: `Tout (${docs.length.toLocaleString('fr-FR')})` },
+                { id: 'personal', label: `Mes documents (${personalDocsCount.toLocaleString('fr-FR')})` },
+                { id: 'packs', label: `Packs hors ligne (${packDocsCount.toLocaleString('fr-FR')})` },
+              ] as const
+            ).map(tab => {
+              const active = docFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setDocFilter(tab.id);
+                    setVisibleLimit(PAGE_SIZE);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                    active
+                      ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-[#090B10] border-gray-800 text-gray-400 hover:border-gray-700 hover:text-gray-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Messages d'erreur / statut */}
@@ -363,9 +421,13 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs sm:text-sm text-gray-400">
           Aucun fichier. Utilise le 📎 dans la zone de saisie pour en ajouter.
         </div>
-      ) : visibleDocs.length === 0 ? (
+      ) : filteredDocs.length === 0 ? (
         <div className="p-8 rounded-2xl bg-[#090B10] border border-gray-800/80 text-center text-xs sm:text-sm text-gray-400">
-          Aucun résultat pour cette recherche.
+          {searchQuery.trim()
+            ? 'Aucun résultat pour cette recherche.'
+            : docFilter === 'personal'
+              ? 'Aucun document personnel. Utilise « Ajouter un document » ou le 📎 dans le chat.'
+              : 'Aucun document dans cette catégorie.'}
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -433,7 +495,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                         </h3>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-1">
-                        {doc.type.toUpperCase()} · {formatFileSize(doc.size)} · {formatDate(doc.addedAt)}
+                        {doc.type.toUpperCase()}
+                        {doc.source ? ` · ${doc.source}` : ''} · {formatFileSize(doc.size)} · {formatDate(doc.addedAt)}
                       </p>
                     </>
                   )}
@@ -503,6 +566,19 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
               </div>
             );
           })}
+
+          {hasMoreDocs && (
+            <div className="pt-2 flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(prev => prev + PAGE_SIZE)}
+                className="px-4 py-2 rounded-xl bg-[#121622] hover:bg-[#161c2c] border border-gray-800 hover:border-emerald-500/40 text-xs font-semibold text-gray-200 transition"
+              >
+                Afficher {Math.min(PAGE_SIZE, filteredDocs.length - visibleDocs.length)} de plus (
+                {visibleDocs.length.toLocaleString('fr-FR')} / {filteredDocs.length.toLocaleString('fr-FR')})
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -16,6 +16,7 @@ import {
   AlertCircle,
   Server,
   ArrowLeft,
+  BookOpen,
 } from 'lucide-react';
 import {
   LinksStore,
@@ -70,6 +71,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
   const [isExportingPydroid, setIsExportingPydroid] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [isExportingMarkdown, setIsExportingMarkdown] = useState(false);
+  const [isExportingReadme, setIsExportingReadme] = useState(false);
   const [zipExportError, setZipExportError] = useState<string | null>(null);
 
   // Synchronisation Mémoire Hybride (Admin)
@@ -218,6 +220,27 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
       setZipExportError(err?.message || 'Échec du téléchargement du Markdown complet.');
     } finally {
       setIsExportingMarkdown(false);
+    }
+  };
+
+  const handleDownloadReadme = async () => {
+    setIsExportingReadme(true);
+    setZipExportError(null);
+    try {
+      const blob = await apiService.downloadAdminReadme();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'README.md';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err: any) {
+      setZipExportError(err?.message || 'Échec du téléchargement du README.md.');
+    } finally {
+      setIsExportingReadme(false);
     }
   };
 
@@ -537,11 +560,11 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
             onClick={handleDownloadProjectZip}
-            disabled={isExportingZip || isExportingMarkdown}
+            disabled={isExportingZip || isExportingMarkdown || isExportingReadme}
             className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-lg shadow-purple-950/50 flex items-center justify-center gap-2.5 transition active:scale-95 cursor-pointer"
           >
             {isExportingZip ? (
@@ -560,7 +583,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
           <button
             type="button"
             onClick={handleDownloadCompleteMarkdown}
-            disabled={isExportingZip || isExportingMarkdown}
+            disabled={isExportingZip || isExportingMarkdown || isExportingReadme}
             className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2.5 transition active:scale-95 cursor-pointer"
           >
             {isExportingMarkdown ? (
@@ -572,6 +595,25 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
               <>
                 <FileCode className="w-4 h-4" />
                 <span>Télécharger le Code Source Complet (.MD)</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadReadme}
+            disabled={isExportingZip || isExportingMarkdown || isExportingReadme}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-sky-600 hover:from-cyan-500 hover:to-sky-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-lg shadow-cyan-950/50 flex items-center justify-center gap-2.5 transition active:scale-95 cursor-pointer"
+          >
+            {isExportingReadme ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Téléchargement README...</span>
+              </>
+            ) : (
+              <>
+                <BookOpen className="w-4 h-4" />
+                <span>Télécharger README.md</span>
               </>
             )}
           </button>

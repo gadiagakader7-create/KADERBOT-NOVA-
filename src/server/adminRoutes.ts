@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import type { Express, Request, RequestHandler, Response, NextFunction } from 'express';
 import {
@@ -371,6 +372,24 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       return res.send(buffer);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Erreur lors de la génération du Markdown complet.' });
+    }
+  });
+
+  app.get('/api/admin/readme', adminGuard, (_req, res) => {
+    try {
+      const readmePath = path.resolve(resolvedProjectRoot, 'README.md');
+      if (!readmePath.startsWith(resolvedProjectRoot + path.sep) || !fs.existsSync(readmePath)) {
+        return res.status(404).json({ error: 'Fichier README.md introuvable.' });
+      }
+      const buffer = fs.readFileSync(readmePath);
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="README.md"');
+      res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(buffer);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Erreur lors de la lecture du README.md.' });
     }
   });
 

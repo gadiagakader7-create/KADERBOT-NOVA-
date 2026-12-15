@@ -8,7 +8,7 @@ import {
   ArrowDown,
   Paperclip,
 } from 'lucide-react';
-import { LocalMoveInSheet } from '../LocalMoveIn';
+import { LocalMoveInSheet, type LocalMoveInSummary } from '../LocalMoveIn';
 import type { LocalResourceDownloadProgress } from '../../services/localResourceDownloader';
 
 interface ChatComposerProps {
@@ -21,9 +21,11 @@ interface ChatComposerProps {
   onScrollUnits: (direction: 'up' | 'down') => void;
   showLocalMoveIn?: boolean;
   localMoveInProgress?: LocalResourceDownloadProgress | null;
+  localMoveInPackSummary?: LocalMoveInSummary | null;
   onAuthorizeLocalMoveIn?: () => void;
   onLaterLocalMoveIn?: () => void;
   onLearnMoreLocalMoveIn?: () => void;
+  onDismissLocalMoveIn?: () => void;
 }
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
@@ -36,9 +38,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onScrollUnits,
   showLocalMoveIn = false,
   localMoveInProgress = null,
+  localMoveInPackSummary = null,
   onAuthorizeLocalMoveIn,
   onLaterLocalMoveIn,
   onLearnMoreLocalMoveIn,
+  onDismissLocalMoveIn,
 }) => {
   const [inputText, setInputText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -178,9 +182,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       {!isAdmin && showLocalMoveIn && onAuthorizeLocalMoveIn && onLaterLocalMoveIn && onLearnMoreLocalMoveIn && (
         <LocalMoveInSheet
           progress={localMoveInProgress}
+          packSummary={localMoveInPackSummary}
           onAuthorize={onAuthorizeLocalMoveIn}
           onLater={onLaterLocalMoveIn}
           onLearnMore={onLearnMoreLocalMoveIn}
+          onDismiss={onDismissLocalMoveIn}
         />
       )}
 

@@ -209,13 +209,29 @@ export async function downloadAndInstallLibraryPack(
   });
 
   try {
+    let lastPersistedAt = 0;
+    let lastPersistedBytes = 0;
     const archive = await downloadArchive(
       descriptor.archiveUrl,
       descriptor.signal,
       resource.sizeBytes,
       (downloadedBytes, totalBytes) => {
-        updateLocalResourceState(resource.id, { state: 'downloading', downloadedBytes });
-        notify(onProgress, { state: 'downloading', downloadedBytes, totalBytes });
+        const nowMs = Date.now();
+        if (
+          nowMs - lastPersistedAt >= 400 ||
+          downloadedBytes - lastPersistedBytes >= 131072 ||
+          (totalBytes !== undefined && downloadedBytes >= totalBytes)
+        ) {
+          lastPersistedAt = nowMs;
+          lastPersistedBytes = downloadedBytes;
+          updateLocalResourceState(resource.id, { state: 'downloading', downloadedBytes });
+        }
+        notify(onProgress, {
+          state: 'downloading',
+          downloadedBytes,
+          totalBytes,
+          message: 'Téléchargement du pack en cours…',
+        });
       }
     );
 

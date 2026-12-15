@@ -137,6 +137,21 @@ export const adminWorkspaceApi = {
     return blob;
   },
 
+  async downloadAdminReadme(): Promise<Blob> {
+    const res = await adminFetch('/api/admin/readme', {
+      method: 'GET',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `Erreur HTTP ${res.status}` }));
+      throw new Error(err.error || 'Erreur lors du téléchargement du README.md.');
+    }
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      throw new Error('Fichier README.md vide reçu du serveur.');
+    }
+    return blob;
+  },
+
   async getAdminWorkspace(): Promise<{
     generated: Array<{ path: string; content: string; size: number; updatedAt: string }>;
     patches: any[];

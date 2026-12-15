@@ -1,6 +1,5 @@
 import JSZip from 'jszip';
-import { addDocs, getDoc, getTextByteSize } from './libraryService';
-import { LibraryDoc } from '../types/kaderbot';
+import { addDocs, getTextByteSize, listDocs } from './libraryService';
 
 export interface LibraryPackManifest {
   packId: string;
@@ -200,10 +199,11 @@ export async function importLibraryPack(
     throw new Error('Le manifeste du pack ne correspond pas à son contenu.');
   }
 
-  const existingIds = new Set(
-    (await Promise.all(documents.map(document => getDoc(document.id))))
-      .filter(Boolean)
-      .map(document => (document as LibraryDoc).id)
+  const existingDocs = await listDocs();
+  const existingDocIds = new Set(existingDocs.map(doc => doc.id));
+  const replacedCount = documents.reduce(
+    (count, document) => count + (existingDocIds.has(document.id) ? 1 : 0),
+    0
   );
   const now = new Date().toISOString();
   const libraryDocuments = documents.map(document => ({
@@ -228,7 +228,7 @@ export async function importLibraryPack(
     packId: manifest.packId,
     packVersion: manifest.version,
     imported: libraryDocuments.length,
-    replaced: existingIds.size,
+    replaced: replacedCount,
     bytes: libraryDocuments.reduce((sum, document) => sum + document.size, 0),
     sha256: archiveHash,
   };

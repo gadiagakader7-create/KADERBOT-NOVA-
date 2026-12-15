@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   downloadAndInstallLibraryPack,
   fetchLibraryPackManifest,
@@ -6,17 +6,29 @@ import {
   type LocalResourceDownloadProgress,
 } from '../services/localResourceDownloader';
 import { getLocalResourceSnapshotWithStorage } from '../services/localResourceManager';
-import { resolveApiUrl } from '../services/api/apiClient';
+import type { LocalMoveInSummary } from '../components/LocalMoveIn';
 
-const LOCAL_LIBRARY_MANIFEST_PATH = String(
+const LOCAL_LIBRARY_MANIFEST_URL = String(
   import.meta.env.VITE_XHYBRIS_LIBRARY_MANIFEST_URL || '/local-packs/wikipedia-fr-pilot/manifest.json'
 ).trim();
-const LOCAL_LIBRARY_MANIFEST_URL = resolveApiUrl(LOCAL_LIBRARY_MANIFEST_PATH);
 
 export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
   const [isLocalMoveInPromptOpen, setIsLocalMoveInPromptOpen] = useState(false);
   const [isLocalMoveInInfoOpen, setIsLocalMoveInInfoOpen] = useState(false);
   const [localMoveInProgress, setLocalMoveInProgress] = useState<LocalResourceDownloadProgress | null>(null);
+  const [localMoveInPackSummary, setLocalMoveInPackSummary] = useState<LocalMoveInSummary | null>(null);
+  const installedResetTimerRef = useRef<number | null>(null);
+
+  const clearInstalledResetTimer = useCallback(() => {
+    if (installedResetTimerRef.current !== null) {
+      window.clearTimeout(installedResetTimerRef.current);
+      installedResetTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearInstalledResetTimer();
+  }, [clearInstalledResetTimer]);
 
   useEffect(() => {
     if (isAdmin || activeTab !== 'chat' || !LOCAL_LIBRARY_MANIFEST_URL || isLocalMoveInInfoOpen) return;
@@ -35,7 +47,14 @@ export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
         const archiveBytes = manifest.sizes?.archiveBytes || 0;
         const requiredBytes = Math.ceil(archiveBytes * 1.2);
         if (snapshot.storageFreeBytes !== undefined && requiredBytes > snapshot.storageFreeBytes) return;
-        if (!cancelled) setIsLocalMoveInPromptOpen(true);
+        if (!cancelled) {
+          setLocalMoveInPackSummary({
+            name: manifest.name,
+            archiveBytes,
+            documentCount: manifest.documentCount,
+          });
+          setIsLocalMoveInPromptOpen(true);
+        }
       } catch {
         // Une nouvelle vérification aura lieu au prochain retour en ligne.
       }
@@ -51,21 +70,39 @@ export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
   }, [activeTab, isAdmin, isLocalMoveInInfoOpen]);
 
   const postponeLocalMoveIn = useCallback(() => {
+    clearInstalledResetTimer();
     localStorage.setItem('xhybris_local_move_in_postponed_until', String(Date.now() + 24 * 60 * 60 * 1000));
     setIsLocalMoveInPromptOpen(false);
-  }, []);
+    setLocalMoveInProgress(null);
+  }, [clearInstalledResetTimer]);
+
+  const dismissLocalMoveIn = useCallback(() => {
+    clearInstalledResetTimer();
+    setIsLocalMoveInPromptOpen(false);
+    setLocalMoveInProgress(null);
+  }, [clearInstalledResetTimer]);
 
   const authorizeLocalMoveIn = useCallback(async () => {
     if (!LOCAL_LIBRARY_MANIFEST_URL) return;
-    setLocalMoveInProgress({ state: 'manifest', downloadedBytes: 0, message: 'Récupération du manifeste…' });
+    clearInstalledResetTimer();
     try {
       const manifest = await fetchLibraryPackManifest(LOCAL_LIBRARY_MANIFEST_URL);
+      setLocalMoveInPackSummary({
+        name: manifest.name,
+        archiveBytes: manifest.sizes?.archiveBytes,
+        documentCount: manifest.documentCount,
+      });
       const archiveUrl = resolveLibraryPackArchiveUrl(LOCAL_LIBRARY_MANIFEST_URL, manifest);
       setLocalMoveInProgress({ state: 'checking', downloadedBytes: 0, message: 'Préparation de l’installation…' });
       await downloadAndInstallLibraryPack(
         { manifestUrl: LOCAL_LIBRARY_MANIFEST_URL, archiveUrl },
         setLocalMoveInProgress
       );
+      installedResetTimerRef.current = window.setTimeout(() => {
+        installedResetTimerRef.current = null;
+        setLocalMoveInProgress(null);
+        setIsLocalMoveInPromptOpen(false);
+      }, 1600);
     } catch (error) {
       setLocalMoveInProgress({
         state: 'error',
@@ -73,7 +110,7 @@ export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
         message: error instanceof Error ? error.message : 'Installation impossible.',
       });
     }
-  }, []);
+  }, [clearInstalledResetTimer]);
 
   return {
     isLocalMoveInPromptOpen,
@@ -81,7 +118,9 @@ export function useLocalMoveIn(isAdmin: boolean, activeTab: string) {
     isLocalMoveInInfoOpen,
     setIsLocalMoveInInfoOpen,
     localMoveInProgress,
+    localMoveInPackSummary,
     postponeLocalMoveIn,
+    dismissLocalMoveIn,
     authorizeLocalMoveIn,
   };
 }
